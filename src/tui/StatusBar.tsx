@@ -6,24 +6,20 @@ export interface StatusInfo {
   input: number;
   output: number;
   context: number;
-  baseURL: string;
   dontCare: boolean;
-  model: string;
 }
 
 export function StatusBar({ status }: { status: StatusInfo }) {
   return (
-    <Box paddingX={1} justifyContent="space-between">
+    <Box paddingX={1} justifyContent="center">
       <Text dimColor>
-        {status.model} {" "}{"\u2502"}{" "}{status.baseURL}{" "}
         {status.dontCare ? (
           <>
-            {"\u2502"}{" "}
             <Text color="yellow">dontcare</Text>
+            {" "}
+            {"\u2502"}{" "}
           </>
         ) : null}
-      </Text>
-      <Text dimColor>
         {"\u25B2"}{" "}{formatTokens(status.input)}{" in "}
         {"\u2502"}{" "}
         {"\u25BC"}{" "}{formatTokens(status.output)}{" out "}

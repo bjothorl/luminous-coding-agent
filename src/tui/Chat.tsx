@@ -18,7 +18,7 @@ export interface ChatItem {
 
 const STREAMING_ID = -1;
 
-const COLLAPSED_SNIPPET = 80;
+const MIN_SNIPPET_WIDTH = 20;
 const EXPANDED_MAX_LINES = 24;
 
 type InkColor = "black" | "red" | "green" | "yellow" | "blue" | "magenta" | "cyan" | "white";
@@ -68,11 +68,11 @@ function pushWrapped(lines: DisplayLine[], text: string, width: number, style: O
   }
 }
 
-function oneLineSnippet(text: string | undefined, max = COLLAPSED_SNIPPET): string {
+function oneLineSnippet(text: string | undefined, max: number): string {
   if (!text) return "";
   const flat = text.replace(/\s+/g, " ").trim();
   if (flat.length <= max) return flat;
-  return `${flat.slice(0, max - 1)}…`;
+  return `${flat.slice(0, Math.max(1, max) - 1)}…`;
 }
 
 function lineCountHint(text: string | undefined): string {
@@ -125,11 +125,13 @@ function itemToLines(item: ChatItem, width: number): DisplayLine[] {
           lines.push({ text: "    (no I/O captured)", dimColor: true });
         }
       } else {
-        const snippet = oneLineSnippet(item.output || item.input || item.text);
+        const prefix = `  ${mark} ${name} `;
         const hint = item.output || item.input ? ` · ${lineCountHint(item.output || item.input)}` : "";
-        const row = snippet
-          ? `  ${mark} ${name} ${snippet}${hint}`
-          : `  ${mark} ${name} ${item.text}`;
+        const snippet = oneLineSnippet(
+          item.output || item.input || item.text,
+          Math.max(MIN_SNIPPET_WIDTH, width - prefix.length - hint.length)
+        );
+        const row = snippet ? `${prefix}${snippet}${hint}` : `${prefix}${item.text}`;
         pushWrapped(lines, row, width, { dimColor: true });
       }
       break;

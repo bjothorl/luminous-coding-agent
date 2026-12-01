@@ -389,7 +389,6 @@ export function App({ services }: { services: AppServices }) {
     [addChat, agent, busy, flushStream, handleCommand]
   );
 
-  const model = resolveModelConfig(config).model;
   const rows = stdout?.rows ?? 35;
   const columns = stdout?.columns ?? 100;
   const chatHeight = rows - 1 - 1 - 3 - 1 - (pendingApproval ? 5 : 0);
@@ -439,9 +438,7 @@ export function App({ services }: { services: AppServices }) {
           input: usage.input,
           output: usage.output,
           context: usage.context,
-          baseURL: config.baseURL,
           dontCare,
-          model,
         }}
       />
     </Box>

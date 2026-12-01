@@ -11,7 +11,7 @@ export interface SessionDocument {
   createdAt: number;
   updatedAt: number;
   messages: StoredMessage[];
-  usage: { input: number; output: number };
+  usage: { input: number; output: number; context: number };
   chat: Omit<ChatItem, "id" | "expanded">[];
 }
 
@@ -29,7 +29,7 @@ function emptyDocument(now = Date.now()): SessionDocument {
     createdAt: now,
     updatedAt: now,
     messages: [],
-    usage: { input: 0, output: 0 },
+    usage: { input: 0, output: 0, context: 0 },
     chat: [],
   };
 }
@@ -51,6 +51,7 @@ function parseDocument(raw: unknown): SessionDocument | undefined {
     usage: {
       input: doc.usage?.input ?? 0,
       output: doc.usage?.output ?? 0,
+      context: doc.usage?.context ?? 0,
     },
     chat: Array.isArray(doc.chat) ? doc.chat.map((c) => stripExpanded(c as Omit<ChatItem, "id">)) : [],
   };
@@ -101,6 +102,7 @@ export class SessionStore {
         case "agent:usage": {
           this.doc.usage.input += event.input;
           this.doc.usage.output += event.output;
+          if (event.input > 0) this.doc.usage.context = event.input;
           this.flush();
           break;
         }

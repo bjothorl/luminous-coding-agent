@@ -436,8 +436,9 @@ export function App({ services }: { services: AppServices }) {
 
       <StatusBar
         status={{
-          busy,
-          tokens: usage.total,
+          input: usage.input,
+          output: usage.output,
+          context: usage.context,
           baseURL: config.baseURL,
           dontCare,
           model,

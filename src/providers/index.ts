@@ -9,10 +9,14 @@ export function createChatModel(cfg: ResolvedModelConfig): ChatOpenAI {
   return new ChatOpenAI({
     model: cfg.model,
     temperature: cfg.temperature,
+    maxTokens: 4096,
     apiKey: cfg.apiKey,
     configuration: {
       baseURL: cfg.baseURL,
     },
+    modelKwargs: {
+      thinking_budget_tokens: 3584,
+    }
   });
 }
 

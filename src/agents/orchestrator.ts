@@ -30,7 +30,7 @@ export class OrchestratorAgent extends BaseAgent {
       "Method:",
       "1. For multi-step work, maintain a plan with TodoWrite and keep it updated as you go.",
       "2. Explore before you act: delegate reconnaissance to explorers (several in parallel when independent).",
-      "   Only Read files yourself when a quick glance genuinely suffices.",
+      // "   Only Read files yourself when a quick glance genuinely suffices.",
       "3. Split implementation into focused coder tasks. Run coders in parallel ONLY when their file sets are",
       "   strictly disjoint; otherwise run them sequentially.",
       "4. Task briefs must be self-contained: subagents see nothing but your brief. Include paths, line hints,",

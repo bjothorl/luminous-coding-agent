@@ -1,5 +1,6 @@
 import React from "react";
 import { Box, Text } from "ink";
+import { markdownToDisplayLines } from "./markdown.js";
 
 export interface ChatItem {
   id: number;
@@ -12,6 +13,8 @@ export interface ChatItem {
   tool?: string;
   text: string;
   ok?: boolean;
+  /** When true, the text is interpreted as markdown and rendered with formatting. */
+  markdown?: boolean;
 }
 
 const STREAMING_ORCHESTRATOR_ID = -1;
@@ -68,6 +71,7 @@ function pushWrapped(lines: DisplayLine[], text: string, width: number, style: O
 
 function itemToLines(item: ChatItem, width: number): DisplayLine[] {
   const lines: DisplayLine[] = [];
+
   switch (item.kind) {
     case "user":
       lines.push({ text: " " });
@@ -77,7 +81,8 @@ function itemToLines(item: ChatItem, width: number): DisplayLine[] {
     case "assistant":
       lines.push({ text: " " });
       lines.push({ text: "\u2726 orchestrator", color: "magenta", bold: true });
-      pushWrapped(lines, item.text, width, {});
+      const mdLines = markdownToDisplayLines(item.text, width - "\u2726 orchestrator".length - 2);
+      lines.push(...mdLines);
       break;
     case "tool": {
       const mark = item.ok === false ? "\u2717" : "\u2192";

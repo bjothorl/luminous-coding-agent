@@ -41,6 +41,20 @@ npx tsx src/cli.tsx -p "fix the build"      # headless one-shot run (auto-approv
 npx tsx src/cli.tsx --resume                # resume the latest session transcript
 ```
 
+## Standalone executable
+
+`npm run build:exe` compiles a single self-contained binary to `dist-exe/luminous.exe`
+(needs [bun](https://bun.io) on PATH). Put it anywhere on your PATH and run `luminous`.
+
+```bash
+npm run build:exe
+# -> dist-exe/luminous.exe  (~100 MB, no node_modules needed)
+```
+
+The build copies a no-op stub for ink's optional `react-devtools-core` peer dep into
+`node_modules` first - ink imports it statically, so bundling fails without it.
+A plain `npm install` wipes the stub, so the build script re-creates it each time.
+
 ## Configuration
 
 Global config lives in `~/.luminous/config.json`; per-project overrides in

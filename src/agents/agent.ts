@@ -10,7 +10,7 @@ import { BaseAgent, type AgentDeps } from "./base.js";
  */
 export class CodingAgent extends BaseAgent {
   constructor(deps: AgentDeps) {
-    super(deps, "agent");
+    super(deps);
   }
 
   protected systemPrompt(): string {

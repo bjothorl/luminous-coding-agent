@@ -6,7 +6,6 @@ export interface StatusInfo {
   busy: boolean;
   tokens: number;
   baseURL: string;
-  connected: boolean | undefined;
   dontCare: boolean;
   model: string;
 }
@@ -16,13 +15,6 @@ export function StatusBar({ status }: { status: StatusInfo }) {
     <Box paddingX={1} justifyContent="space-between">
       <Text dimColor>
         {status.model} {"\u2502"} {"\u25B2"} {formatTokens(status.tokens)} tok {"\u2502"} {status.baseURL}{" "}
-        {status.connected === undefined ? (
-          <Text color="yellow">{"\u25CF"}</Text>
-        ) : status.connected ? (
-          <Text color="green">{"\u25CF"}</Text>
-        ) : (
-          <Text color="red">{"\u25CF"}</Text>
-        )}
         {status.dontCare ? (
           <>
             {" "}

@@ -1,7 +1,5 @@
 import { EventEmitter } from "node:events";
-import type { AgentRole, TaskReport } from "../types.js";
-
-export type AgentRuntimeState = "queued" | "running" | "done" | "error";
+import type { TaskReport } from "../types.js";
 
 export type ApprovalKind = "shell" | "write";
 
@@ -18,8 +16,8 @@ export interface ApprovalRequest {
 export type ApprovalDecision = "allow" | "always" | "deny";
 
 export type SessionEvent =
-  | { type: "agent:start"; agentId: string; role: AgentRole; model: string; task: string }
-  | { type: "agent:token"; agentId: string; role: AgentRole; text: string }
+  | { type: "agent:start"; agentId: string; model: string; task: string }
+  | { type: "agent:token"; agentId: string; text: string }
   | {
       type: "agent:tool:start";
       agentId: string;
@@ -42,8 +40,6 @@ export type SessionEvent =
   | { type: "agent:done"; agentId: string; report: TaskReport }
   | { type: "agent:error"; agentId: string; error: string }
   | { type: "approval:request"; request: ApprovalRequest }
-  | { type: "approval:resolved"; id: string; decision: ApprovalDecision }
-  | { type: "file:edit"; agentId: string; path: string; before: string; after: string };
 
 /**
  * Typed session-wide event bus. Tools and agents publish here; the TUI
@@ -81,7 +77,6 @@ export class SessionBus {
     const resolver = this.pendingApprovals.get(id);
     if (resolver) {
       this.pendingApprovals.delete(id);
-      this.emit({ type: "approval:resolved", id, decision });
       resolver(decision);
     }
   }

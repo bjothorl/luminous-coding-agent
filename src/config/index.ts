@@ -95,9 +95,6 @@ export function loadConfig(cwd: string): LuminousConfig {
     const envKey = process.env.LUMINOUS_API_KEY ?? process.env.OPENAI_API_KEY;
     if (envKey) merged.apiKey = envKey;
   }
-  // Drop legacy multi-agent keys so old configs still load.
-  delete merged.agents;
-  delete merged.lintCommand;
   const result = ConfigSchema.safeParse(merged);
   if (!result.success) {
     const issues = result.error.issues

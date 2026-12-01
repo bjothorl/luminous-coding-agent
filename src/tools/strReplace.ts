@@ -56,8 +56,6 @@ export class StrReplaceTool extends LuminousTool<typeof schema> {
       : before.replace(input.old_string, input.new_string);
     fs.writeFileSync(file, after);
 
-    this.ctx.tracker.filesTouched.add(file);
-    this.ctx.bus.emit({ type: "file:edit", agentId: this.ctx.agentId, path: file, before, after });
     return `Edited ${input.path} (${occurrences} replacement${occurrences === 1 ? "" : "s"}).`;
   }
 }

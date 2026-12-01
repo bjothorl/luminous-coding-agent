@@ -15,9 +15,8 @@ export interface ToolContext {
   bus: SessionBus;
   approvals: ApprovalService;
   config: LuminousConfig;
-  /** Mechanical tracking used to assemble the TaskReport. */
+  /** Mechanical tracking used to assemble the TaskReport (tool call count). */
   tracker: {
-    filesTouched: Set<string>;
     toolCallCount: number;
   };
 }

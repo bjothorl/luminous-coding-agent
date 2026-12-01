@@ -91,7 +91,6 @@ async function main(): Promise<void> {
 
   if (args.resume) {
     agent.loadHistory(deserializeMessages(snapshot.messages));
-    agent.setInputTokens(snapshot.lastInputTokens);
   }
 
   let mouse: MouseInput | undefined;
@@ -110,7 +109,6 @@ async function main(): Promise<void> {
         approvals,
         usage,
         store,
-        connected: true,
         mouse,
       }}
     />,

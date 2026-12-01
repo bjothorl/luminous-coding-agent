@@ -27,10 +27,6 @@ export class ApprovalService {
     this.allowlist = new Set(this.loadAllowlist());
   }
 
-  getMode(): ApprovalMode {
-    return this.mode;
-  }
-
   /** True when shell/write approvals are currently skipped. */
   isDontCare(): boolean {
     return this.mode === "auto";
@@ -45,14 +41,6 @@ export class ApprovalService {
     }
     this.mode = this.mode === "auto" ? "interactive" : "auto";
     return this.mode === "auto";
-  }
-
-  setDontCare(enabled: boolean): void {
-    if (this.initialMode === "auto") {
-      this.mode = "auto";
-      return;
-    }
-    this.mode = enabled ? "auto" : "interactive";
   }
 
   private get allowlistPath(): string {

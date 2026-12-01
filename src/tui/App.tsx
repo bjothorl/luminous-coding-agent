@@ -24,7 +24,6 @@ export interface AppServices {
   approvals: ApprovalService;
   usage: UsageTracker;
   store: SessionStore;
-  connected: boolean | undefined;
   mouse?: MouseInput;
 }
 
@@ -242,7 +241,6 @@ export function App({ services }: { services: AppServices }) {
   const applySession = useCallback(
     (doc: ReturnType<SessionStore["snapshot"]>) => {
       agent.loadHistory(deserializeMessages(doc.messages));
-      agent.setInputTokens(doc.lastInputTokens);
       usage.reset(doc.usage);
       setChatItems(doc.chat.map((entry) => ({ id: ++chatSeq, ...entry })));
       setScrollBack(0);
@@ -441,7 +439,6 @@ export function App({ services }: { services: AppServices }) {
           busy,
           tokens: usage.total,
           baseURL: config.baseURL,
-          connected: services.connected,
           dontCare,
           model,
         }}

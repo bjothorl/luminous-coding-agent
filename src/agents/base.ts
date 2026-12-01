@@ -10,7 +10,7 @@ import { createChatModel } from "../providers/index.js";
 import type { ApprovalService } from "../session/approvals.js";
 import type { SessionBus } from "../session/events.js";
 import type { LuminousTool, ToolContext } from "../tools/base.js";
-import type { AgentRole, TaskReport } from "../types.js";
+import type { TaskReport } from "../types.js";
 import { toolErrorMiddleware } from "./middleware.js";
 
 export interface AgentDeps {
@@ -22,14 +22,6 @@ export interface AgentDeps {
 
 export interface RunOptions {
   signal?: AbortSignal;
-}
-
-const roleCounters = new Map<string, number>();
-
-function nextAgentId(role: AgentRole): string {
-  const n = (roleCounters.get(role) ?? 0) + 1;
-  roleCounters.set(role, n);
-  return `${role}-${n}`;
 }
 
 function textOf(message: BaseMessage): string {
@@ -46,22 +38,17 @@ function textOf(message: BaseMessage): string {
 
 /**
  * Abstract base for Luminous agents. Wraps LangChain's createAgent:
- * each subclass declares its role, system prompt, and tool whitelist, and
- * run() streams the agent loop while emitting events to the session bus.
+ * each subclass declares its system prompt and tool whitelist, and run()
+ * streams the agent loop while emitting events to the session bus.
  */
 export abstract class BaseAgent {
   protected abstract systemPrompt(): string;
   protected abstract buildTools(ctx: ToolContext): LuminousTool[];
 
-  readonly role: AgentRole;
-  readonly id: string;
+  readonly id = "agent";
   protected history: BaseMessage[] = [];
-  private lastInputTokens = 0;
 
-  constructor(protected deps: AgentDeps, role: AgentRole) {
-    this.role = role;
-    this.id = nextAgentId(role);
-  }
+  constructor(protected deps: AgentDeps) {}
 
   getHistory(): BaseMessage[] {
     return [...this.history];
@@ -71,25 +58,15 @@ export abstract class BaseAgent {
     this.history = [...messages];
   }
 
-  inputTokens(): number {
-    return this.lastInputTokens;
-  }
-
-  setInputTokens(tokens: number): void {
-    this.lastInputTokens = tokens;
-  }
-
   clearHistory(): void {
     this.history = [];
-    this.lastInputTokens = 0;
   }
 
   async run(task: string, options: RunOptions = {}): Promise<TaskReport> {
     const { bus, config, cwd } = this.deps;
     const modelCfg = resolveModelConfig(config);
-    const startedAt = Date.now();
 
-    const tracker = { filesTouched: new Set<string>(), toolCallCount: 0 };
+    const tracker = { toolCallCount: 0 };
     const ctx: ToolContext = {
       cwd,
       agentId: this.id,
@@ -106,7 +83,7 @@ export abstract class BaseAgent {
       middleware: [toolErrorMiddleware],
     });
 
-    bus.emit({ type: "agent:start", agentId: this.id, role: this.role, model: modelCfg.model, task });
+    bus.emit({ type: "agent:start", agentId: this.id, model: modelCfg.model, task });
 
     const inputMessages = [...this.history, new HumanMessage(task)];
     let tokensIn = 0;
@@ -130,14 +107,11 @@ export abstract class BaseAgent {
           const [message] = payload as [BaseMessage, Record<string, unknown>];
           if (message instanceof AIMessageChunk || message.getType?.() === "ai") {
             const text = textOf(message);
-            if (text) bus.emit({ type: "agent:token", agentId: this.id, role: this.role, text });
+            if (text) bus.emit({ type: "agent:token", agentId: this.id, text });
             const usage = (message as AIMessageChunk).usage_metadata;
             if (usage) {
               tokensIn += usage.input_tokens ?? 0;
               tokensOut += usage.output_tokens ?? 0;
-              if (usage.input_tokens != null) {
-                this.lastInputTokens = usage.input_tokens;
-              }
               bus.emit({
                 type: "agent:usage",
                 agentId: this.id,
@@ -176,15 +150,11 @@ export abstract class BaseAgent {
 
     const report: TaskReport = {
       agentId: this.id,
-      role: this.role,
       task,
       status,
       summary: summary || (errorText ?? ""),
-      filesTouched: [...tracker.filesTouched],
       toolCallCount: tracker.toolCallCount,
       tokens: { input: tokensIn, output: tokensOut },
-      durationMs: Date.now() - startedAt,
-      error: errorText,
     };
 
     bus.emit({ type: "agent:done", agentId: this.id, report });

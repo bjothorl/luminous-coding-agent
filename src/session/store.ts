@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { BaseMessage, StoredMessage } from "@langchain/core/messages";
+import type { StoredMessage } from "@langchain/core/messages";
 import type { ChatItem } from "../tui/Chat.js";
 import type { BaseAgent } from "../agents/base.js";
 import type { SessionBus } from "./events.js";
@@ -12,7 +12,6 @@ export interface SessionDocument {
   updatedAt: number;
   messages: StoredMessage[];
   usage: { input: number; output: number };
-  lastInputTokens: number;
   chat: Omit<ChatItem, "id" | "expanded">[];
 }
 
@@ -31,7 +30,6 @@ function emptyDocument(now = Date.now()): SessionDocument {
     updatedAt: now,
     messages: [],
     usage: { input: 0, output: 0 },
-    lastInputTokens: 0,
     chat: [],
   };
 }
@@ -43,7 +41,7 @@ function stripExpanded(item: Omit<ChatItem, "id">): Omit<ChatItem, "id" | "expan
 
 function parseDocument(raw: unknown): SessionDocument | undefined {
   if (!raw || typeof raw !== "object") return undefined;
-  const doc = raw as Partial<SessionDocument> & { todos?: unknown };
+  const doc = raw as Partial<SessionDocument>;
   if (doc.version !== 1) return undefined;
   return {
     version: 1,
@@ -54,7 +52,6 @@ function parseDocument(raw: unknown): SessionDocument | undefined {
       input: doc.usage?.input ?? 0,
       output: doc.usage?.output ?? 0,
     },
-    lastInputTokens: doc.lastInputTokens ?? 0,
     chat: Array.isArray(doc.chat) ? doc.chat.map((c) => stripExpanded(c as Omit<ChatItem, "id">)) : [],
   };
 }
@@ -104,9 +101,6 @@ export class SessionStore {
         case "agent:usage": {
           this.doc.usage.input += event.input;
           this.doc.usage.output += event.output;
-          if (event.agentId === this.agent?.id && event.input > 0) {
-            this.doc.lastInputTokens = event.input;
-          }
           this.flush();
           break;
         }
@@ -164,16 +158,6 @@ export class SessionStore {
 
   setChat(chat: Omit<ChatItem, "id">[]): void {
     this.doc.chat = chat.map(stripExpanded);
-    this.flush();
-  }
-
-  appendChat(item: Omit<ChatItem, "id">): void {
-    this.doc.chat.push(stripExpanded(item));
-    this.flush();
-  }
-
-  persistMessages(messages: BaseMessage[]): void {
-    this.doc.messages = serializeMessages(messages);
     this.flush();
   }
 

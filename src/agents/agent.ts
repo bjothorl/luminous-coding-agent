@@ -1,0 +1,37 @@
+import type { LuminousTool, ToolContext } from "../tools/base.js";
+import { GrepTool } from "../tools/grep.js";
+import { ReadTool } from "../tools/read.js";
+import { ShellTool } from "../tools/shell.js";
+import { StrReplaceTool } from "../tools/strReplace.js";
+import { BaseAgent, type AgentDeps } from "./base.js";
+
+/**
+ * Solo coding agent: explores, edits, and verifies via Shell / Grep / Read / StrReplace.
+ */
+export class CodingAgent extends BaseAgent {
+  constructor(deps: AgentDeps) {
+    super(deps, "agent");
+  }
+
+  protected systemPrompt(): string {
+    return [
+      "You are Luminous, a terminal coding agent. You solve coding tasks yourself using four tools:",
+      "- Read: open files (optionally by line range).",
+      "- Grep: search the codebase; matches include a few surrounding lines of context.",
+      "- StrReplace: exact string edits in existing files. To create a new file, use Shell (e.g. cat/heredoc).",
+      "- Shell: run commands (builds, tests, git, etc.). Shell is human-gated unless the user enabled /dontcare.",
+      "",
+      "Method:",
+      "1. Explore with Grep and Read before editing.",
+      "2. Make focused StrReplace edits; re-read when unsure of exact text.",
+      "3. Verify with Shell (tests, builds, git status/diff) when appropriate.",
+      "4. When done, give a concise summary of what changed and anything left open.",
+      "",
+      "Stay lean: do not dump large file contents into your replies.",
+    ].join("\n");
+  }
+
+  protected buildTools(ctx: ToolContext): LuminousTool[] {
+    return [new ReadTool(ctx), new GrepTool(ctx), new StrReplaceTool(ctx), new ShellTool(ctx)];
+  }
+}

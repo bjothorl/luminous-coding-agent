@@ -2,10 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import type { BaseMessage, StoredMessage } from "@langchain/core/messages";
 import type { ChatItem } from "../tui/Chat.js";
-import type { TodoItem } from "../types.js";
 import type { BaseAgent } from "../agents/base.js";
 import type { SessionBus } from "./events.js";
-import { deserializeMessages, serializeMessages } from "./messages.js";
+import { serializeMessages } from "./messages.js";
 
 export interface SessionDocument {
   version: 1;
@@ -14,8 +13,7 @@ export interface SessionDocument {
   messages: StoredMessage[];
   usage: { input: number; output: number };
   lastInputTokens: number;
-  chat: Omit<ChatItem, "id">[];
-  todos: TodoItem[];
+  chat: Omit<ChatItem, "id" | "expanded">[];
 }
 
 export interface SessionSummary {
@@ -35,13 +33,17 @@ function emptyDocument(now = Date.now()): SessionDocument {
     usage: { input: 0, output: 0 },
     lastInputTokens: 0,
     chat: [],
-    todos: [],
   };
+}
+
+function stripExpanded(item: Omit<ChatItem, "id">): Omit<ChatItem, "id" | "expanded"> {
+  const { expanded: _expanded, ...rest } = item;
+  return rest;
 }
 
 function parseDocument(raw: unknown): SessionDocument | undefined {
   if (!raw || typeof raw !== "object") return undefined;
-  const doc = raw as Partial<SessionDocument>;
+  const doc = raw as Partial<SessionDocument> & { todos?: unknown };
   if (doc.version !== 1) return undefined;
   return {
     version: 1,
@@ -53,16 +55,15 @@ function parseDocument(raw: unknown): SessionDocument | undefined {
       output: doc.usage?.output ?? 0,
     },
     lastInputTokens: doc.lastInputTokens ?? 0,
-    chat: Array.isArray(doc.chat) ? doc.chat : [],
-    todos: Array.isArray(doc.todos) ? doc.todos : [],
+    chat: Array.isArray(doc.chat) ? doc.chat.map((c) => stripExpanded(c as Omit<ChatItem, "id">)) : [],
   };
 }
 
-/** Persists orchestrator history, chat, usage, and todos for session resume. */
+/** Persists agent history, chat, and usage for session resume. */
 export class SessionStore {
   private doc: SessionDocument;
   private file: string;
-  private orchestrator?: BaseAgent;
+  private agent?: BaseAgent;
 
   constructor(
     private cwd: string,
@@ -93,8 +94,8 @@ export class SessionStore {
     return path.join(this.cwd, ".luminous", "sessions");
   }
 
-  attachOrchestrator(agent: BaseAgent): void {
-    this.orchestrator = agent;
+  attachAgent(agent: BaseAgent): void {
+    this.agent = agent;
   }
 
   private wireBus(): void {
@@ -103,22 +104,17 @@ export class SessionStore {
         case "agent:usage": {
           this.doc.usage.input += event.input;
           this.doc.usage.output += event.output;
-          if (event.agentId === this.orchestrator?.id && event.input > 0) {
+          if (event.agentId === this.agent?.id && event.input > 0) {
             this.doc.lastInputTokens = event.input;
           }
           this.flush();
           break;
         }
         case "agent:done": {
-          if (event.report.role === "orchestrator" && this.orchestrator) {
-            this.doc.messages = serializeMessages(this.orchestrator.getHistory());
+          if (this.agent && event.agentId === this.agent.id) {
+            this.doc.messages = serializeMessages(this.agent.getHistory());
             this.flush();
           }
-          break;
-        }
-        case "todo:update": {
-          this.doc.todos = [...event.todos];
-          this.flush();
           break;
         }
         default:
@@ -159,7 +155,6 @@ export class SessionStore {
       messages: [...this.doc.messages],
       usage: { ...this.doc.usage },
       chat: [...this.doc.chat],
-      todos: [...this.doc.todos],
     };
   }
 
@@ -168,12 +163,12 @@ export class SessionStore {
   }
 
   setChat(chat: Omit<ChatItem, "id">[]): void {
-    this.doc.chat = [...chat];
+    this.doc.chat = chat.map(stripExpanded);
     this.flush();
   }
 
   appendChat(item: Omit<ChatItem, "id">): void {
-    this.doc.chat.push(item);
+    this.doc.chat.push(stripExpanded(item));
     this.flush();
   }
 

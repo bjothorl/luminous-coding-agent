@@ -29,6 +29,11 @@ export class ShellTool extends LuminousTool<typeof schema> {
     return input.command;
   }
 
+  protected describeInput(input: z.infer<typeof schema>): string {
+    const cwd = input.working_directory ? ` (cwd: ${input.working_directory})` : "";
+    return `${input.command}${cwd}`;
+  }
+
   protected async execute(input: z.infer<typeof schema>): Promise<string> {
     const cwd = input.working_directory ? this.resolvePath(input.working_directory) : this.ctx.cwd;
 

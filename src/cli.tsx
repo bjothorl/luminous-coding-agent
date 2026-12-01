@@ -2,15 +2,13 @@ import path from "node:path";
 import process from "node:process";
 import React from "react";
 import { render } from "ink";
-import { OrchestratorAgent } from "./agents/orchestrator.js";
+import { CodingAgent } from "./agents/agent.js";
 import type { AgentDeps } from "./agents/base.js";
 import { loadConfig, ConfigError } from "./config/index.js";
 import { ApprovalService } from "./session/approvals.js";
-import { FileClaimRegistry } from "./session/claims.js";
 import { SessionBus } from "./session/events.js";
 import { deserializeMessages } from "./session/messages.js";
 import { SessionStore } from "./session/store.js";
-import { TodoStore } from "./session/todo.js";
 import { UsageTracker, formatTokens } from "./session/usage.js";
 import { App } from "./tui/App.js";
 import { createMouseInput, type MouseInput } from "./tui/mouse.js";
@@ -39,7 +37,7 @@ function parseArgs(argv: string[]): CliArgs {
   return args;
 }
 
-const HELP = `luminous - terminal coding agent (orchestrator + specialized subagents)
+const HELP = `luminous - simple terminal coding agent
 
 Usage:
   luminous                 start the interactive TUI in the current directory
@@ -47,15 +45,14 @@ Usage:
   luminous --resume        resume the latest saved session
   luminous --cwd <dir>     use <dir> as the project root
 
+Tools: Shell (human-gated; /dontcare toggles), Grep, Read, StrReplace
+
 Configuration (~/.luminous/config.json, overridden by <project>/.luminous/config.json):
   {
     "baseURL": "http://localhost:8080/v1",
     "model": "qwen3-32b",
-    "agents": {
-      "explorer": { "model": "qwen3-8b" },
-      "coder":    { "model": "qwen3-14b", "temperature": 0.1 },
-      "reviewer": { "baseURL": "http://localhost:8081/v1", "model": "qwen3-32b" }
-    }
+    "temperature": 0.2,
+    "maxSteps": 80
   }
 `;
 
@@ -70,43 +67,33 @@ async function main(): Promise<void> {
   const config = loadConfig(cwd);
   const bus = new SessionBus();
   const headless = args.print !== undefined;
+  const approvals = new ApprovalService(bus, cwd, headless ? "auto" : "interactive");
 
   const deps: AgentDeps = {
     cwd,
     config,
     bus,
-    approvals: new ApprovalService(bus, cwd, headless ? "auto" : "interactive"),
-    claims: new FileClaimRegistry(),
-    todos: new TodoStore(bus),
+    approvals,
   };
-  const orchestrator = new OrchestratorAgent(deps);
+  const agent = new CodingAgent(deps);
 
   if (headless) {
     const usage = new UsageTracker(bus);
-    await runHeadless(args.print!, orchestrator, bus, usage);
+    await runHeadless(args.print!, agent, bus, usage);
     return;
   }
 
   const store = new SessionStore(cwd, bus, { resume: args.resume });
-  store.attachOrchestrator(orchestrator);
+  store.attachAgent(agent);
 
   const snapshot = store.snapshot();
   const usage = new UsageTracker(bus, snapshot.usage);
 
   if (args.resume) {
-    orchestrator.loadHistory(deserializeMessages(snapshot.messages));
-    orchestrator.setInputTokens(snapshot.lastInputTokens);
-    deps.todos.restore(snapshot.todos);
+    agent.loadHistory(deserializeMessages(snapshot.messages));
+    agent.setInputTokens(snapshot.lastInputTokens);
   }
 
-  // const orchestratorModel = resolveModelConfig(config, "orchestrator");
-  // const connectivity = await checkConnectivity(
-  //   orchestratorModel.baseURL,
-  //   orchestratorModel.apiKey,
-  // );
-
-  // Mouse wheel scrolling: enable terminal mouse reporting and filter the
-  // resulting escape sequences out of stdin before Ink parses it.
   let mouse: MouseInput | undefined;
   if (process.stdin.isTTY && process.stdout.isTTY) {
     mouse = createMouseInput(process.stdout);
@@ -119,10 +106,10 @@ async function main(): Promise<void> {
         bus,
         config,
         cwd,
-        orchestrator,
+        agent,
+        approvals,
         usage,
         store,
-        todos: deps.todos,
         connected: true,
         mouse,
       }}
@@ -144,7 +131,7 @@ async function main(): Promise<void> {
 /** Headless mode: stream a single run as plain log lines (auto-approves). */
 async function runHeadless(
   task: string,
-  orchestrator: OrchestratorAgent,
+  agent: CodingAgent,
   bus: SessionBus,
   usage: UsageTracker,
 ): Promise<void> {
@@ -174,7 +161,7 @@ async function runHeadless(
     }
   });
 
-  const report = await orchestrator.run(task);
+  const report = await agent.run(task);
   console.log(`\n=== result (${report.status}) ===\n`);
   console.log(report.summary);
   console.log(`\ntokens used: ${formatTokens(usage.total)}`);

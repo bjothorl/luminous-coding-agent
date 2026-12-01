@@ -2,15 +2,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import * as z from "zod";
-import type { AgentRole } from "../types.js";
-
-const AgentModelSchema = z.object({
-  baseURL: z.string().optional(),
-  model: z.string().optional(),
-  apiKey: z.string().optional(),
-  temperature: z.number().optional(),
-  maxSteps: z.number().int().positive().optional(),
-});
 
 const ConfigSchema = z.object({
   /** Default OpenAI-compatible endpoint (your llama.cpp server). */
@@ -21,17 +12,6 @@ const ConfigSchema = z.object({
   model: z.string().default("default"),
   temperature: z.number().default(0.2),
   maxSteps: z.number().int().positive().default(80),
-  /** Command run by the ReadLints tool. Auto-detected when omitted. */
-  lintCommand: z.string().optional(),
-  /** Per-role overrides so each agent can target its own model/server. */
-  agents: z
-    .object({
-      orchestrator: AgentModelSchema.optional(),
-      explorer: AgentModelSchema.optional(),
-      coder: AgentModelSchema.optional(),
-      reviewer: AgentModelSchema.optional(),
-    })
-    .default({}),
 });
 
 export type LuminousConfig = z.infer<typeof ConfigSchema>;
@@ -115,6 +95,9 @@ export function loadConfig(cwd: string): LuminousConfig {
     const envKey = process.env.LUMINOUS_API_KEY ?? process.env.OPENAI_API_KEY;
     if (envKey) merged.apiKey = envKey;
   }
+  // Drop legacy multi-agent keys so old configs still load.
+  delete merged.agents;
+  delete merged.lintCommand;
   const result = ConfigSchema.safeParse(merged);
   if (!result.success) {
     const issues = result.error.issues
@@ -127,13 +110,12 @@ export function loadConfig(cwd: string): LuminousConfig {
   return result.data;
 }
 
-export function resolveModelConfig(config: LuminousConfig, role: AgentRole): ResolvedModelConfig {
-  const override = config.agents[role] ?? {};
+export function resolveModelConfig(config: LuminousConfig): ResolvedModelConfig {
   return {
-    baseURL: override.baseURL ?? config.baseURL,
-    model: override.model ?? config.model,
-    apiKey: override.apiKey ?? config.apiKey,
-    temperature: override.temperature ?? config.temperature,
-    maxSteps: override.maxSteps ?? config.maxSteps,
+    baseURL: config.baseURL,
+    model: config.model,
+    apiKey: config.apiKey,
+    temperature: config.temperature,
+    maxSteps: config.maxSteps,
   };
 }

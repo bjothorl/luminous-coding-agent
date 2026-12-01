@@ -3,9 +3,10 @@ import * as z from "zod";
 import { StructuredTool } from "@langchain/core/tools";
 import type { LuminousConfig } from "../config/index.js";
 import type { ApprovalService } from "../session/approvals.js";
-import type { FileClaimRegistry } from "../session/claims.js";
 import type { SessionBus } from "../session/events.js";
-import type { TodoStore } from "../session/todo.js";
+
+/** Cap tool I/O snippets emitted on the bus for the TUI. */
+export const TOOL_IO_CAP = 4_000;
 
 /** Everything a tool needs to know about the agent invoking it. */
 export interface ToolContext {
@@ -13,8 +14,6 @@ export interface ToolContext {
   agentId: string;
   bus: SessionBus;
   approvals: ApprovalService;
-  claims: FileClaimRegistry;
-  todos: TodoStore;
   config: LuminousConfig;
   /** Mechanical tracking used to assemble the TaskReport. */
   tracker: {
@@ -42,12 +41,18 @@ export abstract class LuminousTool<S extends z.ZodTypeAny = z.ZodTypeAny> extend
 
   protected abstract execute(input: z.infer<S>): Promise<string>;
 
+  /** Optional richer input snippet for collapsed/expanded tool rows. */
+  protected describeInput(input: z.infer<S>): string {
+    return this.describeCall(input);
+  }
+
   // `any` matches the base signature for all schema generics; input is
   // already validated against `schema` by StructuredTool before _call runs.
   protected async _call(arg: any): Promise<string> {
     const input = arg as z.infer<S>;
     const callId = `call-${++callSeq}`;
     const detail = this.describeCall(input);
+    const inputSnippet = truncate(this.describeInput(input), TOOL_IO_CAP);
     this.ctx.tracker.toolCallCount += 1;
     this.ctx.bus.emit({
       type: "agent:tool:start",
@@ -55,6 +60,7 @@ export abstract class LuminousTool<S extends z.ZodTypeAny = z.ZodTypeAny> extend
       callId,
       tool: this.name,
       detail,
+      input: inputSnippet,
     });
     try {
       const result = await this.execute(input);
@@ -65,18 +71,23 @@ export abstract class LuminousTool<S extends z.ZodTypeAny = z.ZodTypeAny> extend
         tool: this.name,
         ok: true,
         detail,
+        input: inputSnippet,
+        output: truncate(result, TOOL_IO_CAP),
       });
       return result;
     } catch (err) {
+      const message = (err as Error).message;
       this.ctx.bus.emit({
         type: "agent:tool:end",
         agentId: this.ctx.agentId,
         callId,
         tool: this.name,
         ok: false,
-        detail: `${detail}: ${(err as Error).message}`,
+        detail: `${detail}: ${message}`,
+        input: inputSnippet,
+        output: truncate(`Error: ${message}`, TOOL_IO_CAP),
       });
-      return `Error: ${(err as Error).message}`;
+      return `Error: ${message}`;
     }
   }
 

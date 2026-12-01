@@ -5,15 +5,24 @@ import fg from "fast-glob";
 import * as z from "zod";
 import { LuminousTool, truncate } from "./base.js";
 
+const DEFAULT_CONTEXT = 2;
+
 const schema = z.object({
   pattern: z.string().describe("The regular expression pattern to search for in file contents"),
   path: z.string().optional().describe("File or directory to search in (defaults to the project root)"),
   glob: z.string().optional().describe('Glob pattern to filter files, e.g. "*.ts"'),
   case_insensitive: z.boolean().optional().describe("Case insensitive search (default false)"),
+  context: z
+    .number()
+    .int()
+    .min(0)
+    .max(20)
+    .optional()
+    .describe(`Lines of surrounding context around each match (default ${DEFAULT_CONTEXT}, content mode only)`),
   output_mode: z
     .enum(["content", "files_with_matches", "count"])
     .optional()
-    .describe('"content" shows matching lines (default), "files_with_matches" shows file paths, "count" shows match counts'),
+    .describe('"content" shows matching lines with context (default), "files_with_matches" shows file paths, "count" shows match counts'),
 });
 
 const MAX_OUTPUT = 30_000;
@@ -34,7 +43,8 @@ export class GrepTool extends LuminousTool<typeof schema> {
   description =
     "A powerful content search tool (ripgrep-backed when available). Supports full regex syntax. " +
     'Filter files with the glob parameter (e.g. "*.ts"). Output modes: "content" (default) shows ' +
-    'matching lines with file:line prefixes, "files_with_matches" shows only file paths, "count" shows per-file match counts.';
+    "matching lines with surrounding context snippets, \"files_with_matches\" shows only file paths, " +
+    '"count" shows per-file match counts.';
   schema = schema;
 
   protected describeCall(input: z.infer<typeof schema>): string {
@@ -53,9 +63,13 @@ export class GrepTool extends LuminousTool<typeof schema> {
   private runRipgrep(input: z.infer<typeof schema>, target: string): string {
     const args = ["--no-require-git", "--color", "never"];
     const mode = input.output_mode ?? "content";
+    const context = input.context ?? DEFAULT_CONTEXT;
     if (mode === "files_with_matches") args.push("-l");
     else if (mode === "count") args.push("-c");
-    else args.push("-n", "--max-columns", "300");
+    else {
+      args.push("-n", "--max-columns", "300");
+      if (context > 0) args.push("-C", String(context));
+    }
     if (input.case_insensitive) args.push("-i");
     if (input.glob) args.push("--glob", input.glob);
     args.push("-e", input.pattern, target);
@@ -91,6 +105,7 @@ export class GrepTool extends LuminousTool<typeof schema> {
         }).slice(0, MAX_FILES_SCANNED);
 
     const mode = input.output_mode ?? "content";
+    const context = input.context ?? DEFAULT_CONTEXT;
     const out: string[] = [];
     for (const file of files) {
       let content: string;
@@ -103,22 +118,40 @@ export class GrepTool extends LuminousTool<typeof schema> {
 
       const lines = content.split(/\r?\n/);
       let count = 0;
+      const matchIndexes: number[] = [];
       for (let i = 0; i < lines.length; i++) {
         if (regex.test(lines[i])) {
           count++;
-          if (mode === "content") {
-            out.push(`${this.relativize(file)}:${i + 1}:${lines[i].slice(0, 300)}`);
-          } else if (mode === "files_with_matches") {
-            break;
-          }
+          matchIndexes.push(i);
+          if (mode === "files_with_matches") break;
         }
       }
-      if (count > 0) {
-        if (mode === "files_with_matches") out.push(this.relativize(file));
-        else if (mode === "count") out.push(`${this.relativize(file)}:${count}`);
+      if (count === 0) continue;
+
+      if (mode === "files_with_matches") {
+        out.push(this.relativize(file));
+      } else if (mode === "count") {
+        out.push(`${this.relativize(file)}:${count}`);
+      } else {
+        const shown = new Set<number>();
+        const rel = this.relativize(file);
+        const blocks: string[] = [];
+        for (const mi of matchIndexes) {
+          const start = Math.max(0, mi - context);
+          const end = Math.min(lines.length - 1, mi + context);
+          const chunk: string[] = [];
+          for (let i = start; i <= end; i++) {
+            if (shown.has(i)) continue;
+            shown.add(i);
+            const mark = i === mi ? ":" : "-";
+            chunk.push(`${rel}:${i + 1}${mark}${lines[i].slice(0, 300)}`);
+          }
+          if (chunk.length > 0) blocks.push(chunk.join("\n"));
+        }
+        if (blocks.length > 0) out.push(blocks.join("\n--\n"));
       }
     }
-    return out.length > 0 ? out.join("\n") : "No matches found.";
+    return out.length > 0 ? out.join("\n--\n") : "No matches found.";
   }
 
   private relativize(file: string): string {

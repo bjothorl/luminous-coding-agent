@@ -8,16 +8,51 @@ export type ApprovalMode = "interactive" | "auto";
  * Gates dangerous operations (shell commands, writes outside the project
  * root) behind TUI approval. "Always allow" decisions are persisted per
  * project in .luminous/approvals.json.
+ *
+ * Session `/dontcare` flips mode to auto without persisting; toggle off
+ * restores interactive gating.
  */
 export class ApprovalService {
   private allowlist: Set<string>;
+  private mode: ApprovalMode;
+  private readonly initialMode: ApprovalMode;
 
   constructor(
     private bus: SessionBus,
     private cwd: string,
-    private mode: ApprovalMode
+    mode: ApprovalMode
   ) {
+    this.mode = mode;
+    this.initialMode = mode;
     this.allowlist = new Set(this.loadAllowlist());
+  }
+
+  getMode(): ApprovalMode {
+    return this.mode;
+  }
+
+  /** True when shell/write approvals are currently skipped. */
+  isDontCare(): boolean {
+    return this.mode === "auto";
+  }
+
+  /** Toggle session auto-approve (dontcare). Returns the new enabled state. */
+  toggleDontCare(): boolean {
+    if (this.initialMode === "auto") {
+      // Headless starts in auto and stays there.
+      this.mode = "auto";
+      return true;
+    }
+    this.mode = this.mode === "auto" ? "interactive" : "auto";
+    return this.mode === "auto";
+  }
+
+  setDontCare(enabled: boolean): void {
+    if (this.initialMode === "auto") {
+      this.mode = "auto";
+      return;
+    }
+    this.mode = enabled ? "auto" : "interactive";
   }
 
   private get allowlistPath(): string {

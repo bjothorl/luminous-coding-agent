@@ -3,21 +3,23 @@ import { Box, Text } from "ink";
 
 export interface ChatItem {
   id: number;
-  kind: "user" | "assistant" | "tool" | "subagent" | "info" | "error";
-  /** Subagent id, e.g. explorer-1. */
+  kind: "user" | "assistant" | "tool" | "info" | "error";
+  /** Tool name for tool rows. */
   label?: string;
-  /** Subagent role, e.g. explorer. */
-  role?: string;
-  /** When set, this subagent row is a tool invocation. */
-  tool?: string;
   text: string;
+  /** Truncated tool input snippet. */
+  input?: string;
+  /** Truncated tool output snippet. */
+  output?: string;
   ok?: boolean;
+  /** UI-only: expand tool I/O (not persisted). */
+  expanded?: boolean;
 }
 
-const STREAMING_ORCHESTRATOR_ID = -1;
+const STREAMING_ID = -1;
 
-/** Live subagent token buffers keyed by agent id. */
-export type SubagentStream = { role: string; label: string; text: string };
+const COLLAPSED_SNIPPET = 80;
+const EXPANDED_MAX_LINES = 24;
 
 type InkColor = "black" | "red" | "green" | "yellow" | "blue" | "magenta" | "cyan" | "white";
 
@@ -66,6 +68,39 @@ function pushWrapped(lines: DisplayLine[], text: string, width: number, style: O
   }
 }
 
+function oneLineSnippet(text: string | undefined, max = COLLAPSED_SNIPPET): string {
+  if (!text) return "";
+  const flat = text.replace(/\s+/g, " ").trim();
+  if (flat.length <= max) return flat;
+  return `${flat.slice(0, max - 1)}…`;
+}
+
+function lineCountHint(text: string | undefined): string {
+  if (!text) return "0 lines";
+  const n = text.split("\n").length;
+  return `${n} line${n === 1 ? "" : "s"}`;
+}
+
+function pushCappedBlock(
+  lines: DisplayLine[],
+  label: string,
+  body: string,
+  width: number
+): void {
+  lines.push({ text: `    ${label}`, dimColor: true });
+  const wrapped = wrapText(body, Math.max(10, width - 4));
+  const capped = wrapped.slice(0, EXPANDED_MAX_LINES);
+  for (const line of capped) {
+    lines.push({ text: `    ${line}`, dimColor: true });
+  }
+  if (wrapped.length > EXPANDED_MAX_LINES) {
+    lines.push({
+      text: `    … (${wrapped.length - EXPANDED_MAX_LINES} more lines · Ctrl+O)`,
+      dimColor: true,
+    });
+  }
+}
+
 function itemToLines(item: ChatItem, width: number): DisplayLine[] {
   const lines: DisplayLine[] = [];
   switch (item.kind) {
@@ -76,23 +111,26 @@ function itemToLines(item: ChatItem, width: number): DisplayLine[] {
       break;
     case "assistant":
       lines.push({ text: " " });
-      lines.push({ text: "\u2726 orchestrator", color: "magenta", bold: true });
+      lines.push({ text: "\u2726 luminous", color: "magenta", bold: true });
       pushWrapped(lines, item.text, width, {});
       break;
     case "tool": {
       const mark = item.ok === false ? "\u2717" : "\u2192";
-      pushWrapped(lines, `  ${mark} ${item.label} ${item.text}`, width, { dimColor: true });
-      break;
-    }
-    case "subagent": {
-      const who =
-        item.role && item.label ? `${item.role} \u00B7 ${item.label}` : item.label ?? "subagent";
-      if (item.tool) {
-        const mark = item.ok === false ? "\u2717" : "\u2192";
-        pushWrapped(lines, `  ${mark} ${who} \u00B7 ${item.tool} ${item.text}`, width, { dimColor: true });
+      const name = item.label ?? "tool";
+      if (item.expanded) {
+        pushWrapped(lines, `  ${mark} ${name} ${item.text}`, width, { dimColor: true });
+        if (item.input) pushCappedBlock(lines, "in:", item.input, width);
+        if (item.output) pushCappedBlock(lines, "out:", item.output, width);
+        if (!item.input && !item.output) {
+          lines.push({ text: "    (no I/O captured)", dimColor: true });
+        }
       } else {
-        lines.push({ text: `  \u2514 ${who}`, dimColor: true });
-        pushWrapped(lines, item.text, width, { dimColor: true });
+        const snippet = oneLineSnippet(item.output || item.input || item.text);
+        const hint = item.output || item.input ? ` · ${lineCountHint(item.output || item.input)}` : "";
+        const row = snippet
+          ? `  ${mark} ${name} ${snippet}${hint}`
+          : `  ${mark} ${name} ${item.text}`;
+        pushWrapped(lines, row, width, { dimColor: true });
       }
       break;
     }
@@ -112,39 +150,13 @@ export function buildChatLines(items: ChatItem[], width: number): DisplayLine[] 
   return items.flatMap((item) => itemToLines(item, w));
 }
 
-function withStreaming(
-  items: ChatItem[],
-  streamingText: string,
-  subagentStreams: Map<string, SubagentStream>
-): ChatItem[] {
-  let next = items;
-  let streamId = STREAMING_ORCHESTRATOR_ID - 1;
-  for (const stream of subagentStreams.values()) {
-    if (stream.text.length === 0) continue;
-    next = [
-      ...next,
-      {
-        id: streamId--,
-        kind: "subagent" as const,
-        role: stream.role,
-        label: stream.label,
-        text: stream.text,
-      },
-    ];
-  }
-  if (streamingText.length > 0) {
-    next = [...next, { id: STREAMING_ORCHESTRATOR_ID, kind: "assistant", text: streamingText }];
-  }
-  return next;
+function withStreaming(items: ChatItem[], streamingText: string): ChatItem[] {
+  if (streamingText.length === 0) return items;
+  return [...items, { id: STREAMING_ID, kind: "assistant", text: streamingText }];
 }
 
-export function countChatLines(
-  items: ChatItem[],
-  streamingText: string,
-  subagentStreams: Map<string, SubagentStream>,
-  width: number
-): number {
-  return buildChatLines(withStreaming(items, streamingText, subagentStreams), width).length;
+export function countChatLines(items: ChatItem[], streamingText: string, width: number): number {
+  return buildChatLines(withStreaming(items, streamingText), width).length;
 }
 
 interface SliceResult {
@@ -186,15 +198,14 @@ function sliceLines(lines: DisplayLine[], height: number, scrollBack: number): S
 export interface ChatProps {
   items: ChatItem[];
   streamingText: string;
-  subagentStreams: Map<string, SubagentStream>;
   height: number;
   width: number;
   /** Lines scrolled up from the bottom (0 = pinned to latest). */
   scrollBack: number;
 }
 
-export function Chat({ items, streamingText, subagentStreams, height, width, scrollBack }: ChatProps) {
-  const lines = buildChatLines(withStreaming(items, streamingText, subagentStreams), width);
+export function Chat({ items, streamingText, height, width, scrollBack }: ChatProps) {
+  const lines = buildChatLines(withStreaming(items, streamingText), width);
   const { visible, hiddenAbove, hiddenBelow, showTopBar, showBottomBar } = sliceLines(
     lines,
     height,

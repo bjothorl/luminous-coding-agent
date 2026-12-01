@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import type { AgentRole, TaskReport, TodoItem } from "../types.js";
+import type { AgentRole, TaskReport } from "../types.js";
 
 export type AgentRuntimeState = "queued" | "running" | "done" | "error";
 
@@ -20,15 +20,30 @@ export type ApprovalDecision = "allow" | "always" | "deny";
 export type SessionEvent =
   | { type: "agent:start"; agentId: string; role: AgentRole; model: string; task: string }
   | { type: "agent:token"; agentId: string; role: AgentRole; text: string }
-  | { type: "agent:tool:start"; agentId: string; callId: string; tool: string; detail: string }
-  | { type: "agent:tool:end"; agentId: string; callId: string; tool: string; ok: boolean; detail: string }
+  | {
+      type: "agent:tool:start";
+      agentId: string;
+      callId: string;
+      tool: string;
+      detail: string;
+      input?: string;
+    }
+  | {
+      type: "agent:tool:end";
+      agentId: string;
+      callId: string;
+      tool: string;
+      ok: boolean;
+      detail: string;
+      input?: string;
+      output?: string;
+    }
   | { type: "agent:usage"; agentId: string; input: number; output: number }
   | { type: "agent:done"; agentId: string; report: TaskReport }
   | { type: "agent:error"; agentId: string; error: string }
   | { type: "approval:request"; request: ApprovalRequest }
   | { type: "approval:resolved"; id: string; decision: ApprovalDecision }
-  | { type: "file:edit"; agentId: string; path: string; before: string; after: string }
-  | { type: "todo:update"; todos: TodoItem[] };
+  | { type: "file:edit"; agentId: string; path: string; before: string; after: string };
 
 /**
  * Typed session-wide event bus. Tools and agents publish here; the TUI

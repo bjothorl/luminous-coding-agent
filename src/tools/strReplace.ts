@@ -14,25 +14,27 @@ export class StrReplaceTool extends LuminousTool<typeof schema> {
   description =
     "Performs an exact string replacement in a file. The edit FAILS if old_string is not found, or if it is " +
     "not unique in the file (provide more surrounding context to disambiguate, or set replace_all to true). " +
-    "Preserve exact indentation. To create a new file use the Write tool instead.";
+    "Preserve exact indentation. To create a new file, use the Shell tool (e.g. cat/heredoc).";
   schema = schema;
 
   protected describeCall(input: z.infer<typeof schema>): string {
     return input.path;
   }
 
+  protected describeInput(input: z.infer<typeof schema>): string {
+    const preview = input.old_string.length > 120
+      ? `${input.old_string.slice(0, 120)}...`
+      : input.old_string;
+    return `${input.path}\n<<<\n${preview}\n>>>`;
+  }
+
   protected async execute(input: z.infer<typeof schema>): Promise<string> {
     const file = this.resolvePath(input.path);
     if (!fs.existsSync(file)) {
-      return `Error: file does not exist: ${input.path}. Use the Write tool to create new files.`;
+      return `Error: file does not exist: ${input.path}. Use Shell to create new files.`;
     }
     if (input.old_string === input.new_string) {
       return "Error: old_string and new_string are identical.";
-    }
-
-    const conflictOwner = this.ctx.claims.claim(file, this.ctx.agentId);
-    if (conflictOwner) {
-      return `Error: ${input.path} is currently claimed by agent ${conflictOwner}. Work on a different file or report the conflict.`;
     }
 
     if (!this.isInsideProject(file)) {

@@ -23,7 +23,7 @@ const EXPANDED_MAX_LINES = 24;
 
 type InkColor = "black" | "red" | "green" | "yellow" | "blue" | "magenta" | "cyan" | "white";
 
-export interface DisplayLine {
+interface DisplayLine {
   text: string;
   color?: InkColor;
   bold?: boolean;
@@ -145,7 +145,7 @@ function itemToLines(item: ChatItem, width: number): DisplayLine[] {
 }
 
 /** Flatten chat items into terminal rows at the given text width. */
-export function buildChatLines(items: ChatItem[], width: number): DisplayLine[] {
+function buildChatLines(items: ChatItem[], width: number): DisplayLine[] {
   const w = Math.max(20, width);
   return items.flatMap((item) => itemToLines(item, w));
 }
@@ -195,7 +195,7 @@ function sliceLines(lines: DisplayLine[], height: number, scrollBack: number): S
   };
 }
 
-export interface ChatProps {
+interface ChatProps {
   items: ChatItem[];
   streamingText: string;
   height: number;

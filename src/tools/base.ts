@@ -1,7 +1,6 @@
 import path from "node:path";
 import * as z from "zod";
 import { StructuredTool } from "@langchain/core/tools";
-import type { LuminousConfig } from "../config/index.js";
 import type { ApprovalService } from "../session/approvals.js";
 import type { SessionBus } from "../session/events.js";
 
@@ -14,7 +13,6 @@ export interface ToolContext {
   agentId: string;
   bus: SessionBus;
   approvals: ApprovalService;
-  config: LuminousConfig;
   /** Mechanical tracking used to assemble the TaskReport (tool call count). */
   tracker: {
     toolCallCount: number;

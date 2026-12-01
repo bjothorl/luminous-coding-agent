@@ -72,7 +72,6 @@ export abstract class BaseAgent {
       agentId: this.id,
       bus,
       approvals: this.deps.approvals,
-      config,
       tracker,
     };
 
@@ -149,8 +148,6 @@ export abstract class BaseAgent {
     const summary = lastAi ? textOf(lastAi) : "";
 
     const report: TaskReport = {
-      agentId: this.id,
-      task,
       status,
       summary: summary || (errorText ?? ""),
       toolCallCount: tracker.toolCallCount,

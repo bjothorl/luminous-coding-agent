@@ -25,11 +25,7 @@ export interface ResolvedModelConfig {
 }
 
 export class ConfigError extends Error {
-  constructor(
-    message: string,
-    public readonly file?: string,
-    public readonly cause?: unknown
-  ) {
+  constructor(message: string) {
     super(message);
     this.name = "ConfigError";
   }
@@ -48,9 +44,7 @@ function readJsonIfExists(file: string): Record<string, unknown> | undefined {
       ? "invalid JSON"
       : e.message;
     throw new ConfigError(
-      `Cannot load config file: ${reason}\n  → ${file}`,
-      file,
-      err
+      `Cannot load config file: ${reason}\n  → ${file}`
     );
   }
 }

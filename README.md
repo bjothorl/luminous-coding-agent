@@ -8,7 +8,7 @@ LangChain v1's `createAgent`.
 ┌─────────────────────────────────────┐
 │  Ink TUI (full-width chat)          │
 │  tool rows: collapsed snippet       │
-│  Ctrl+O expands input/output        │
+│  esc cancels a run · y/n approvals  │
 └─────────────────┬───────────────────┘
                   ▼
 ┌─────────────────────────────────────┐
@@ -44,11 +44,13 @@ npx tsx src/cli.tsx --resume                # resume the latest session transcri
 ## Standalone executable
 
 `npm run build:exe` compiles a single self-contained binary to `dist-exe/luminous.exe`
-(needs [bun](https://bun.io) on PATH). Put it anywhere on your PATH and run `luminous`.
+(needs [bun](https://bun.io) on PATH) and copies it to `~/.local/bin`, which is on PATH,
+so `luminous` runs the freshly built binary.
 
 ```bash
 npm run build:exe
 # -> dist-exe/luminous.exe  (~100 MB, no node_modules needed)
+# -> ~/.local/bin/luminous.exe
 ```
 
 The build copies a no-op stub for ink's optional `react-devtools-core` peer dep into
@@ -77,25 +79,27 @@ Global config lives in `~/.luminous/config.json`; per-project overrides in
 | **Read** | Open a file (optional offset/limit). |
 | **Grep** | Search file contents; content mode includes surrounding context lines. |
 | **StrReplace** | Exact string edits in existing files. Create new files via Shell. |
-| **Shell** | Run commands. Human-gated by default (`y` / `a` always / `n`). |
+| **Shell** | Run commands. Human-gated by default (`y` allow / `n` deny). |
 
 ### `/dontcare`
 
 In the interactive TUI, `/dontcare` toggles session auto-approve for Shell (and out-of-project
-writes). When on, the status bar shows `dontcare` and no approval prompts appear. Toggle off to
-restore `y`/`a`/`n` gating. Headless `-p` always auto-approves.
+writes). When on, no approval prompts appear; `/usage` reports the current mode. Toggle off
+to restore `y`/`n` gating. Headless `-p` always auto-approves.
+
+A denial stops the run immediately - the same path as pressing esc - so the agent stops and
+you can explain why and steer it in the next message.
 
 ### Tool I/O in chat
 
-Tool calls appear as one collapsed line (short snippet). Press **Ctrl+O** to expand or collapse the
-latest tool's input/output.
+Tool calls appear as one collapsed line (short snippet).
 
 ## Slash commands
 
 - `/help` — list commands
 - `/dontcare` — toggle shell auto-approve
 - `/model` — show resolved model endpoint
-- `/cost` — token usage
+- `/usage` — token usage (in / out / context)
 - `/resume` / `/resume <file>` — list or load sessions
 - `/clear` — clear chat and agent memory
 - `/exit` — quit
@@ -104,6 +108,7 @@ latest tool's input/output.
 
 - **One agent.** `CodingAgent` extends `BaseAgent`, which wraps LangChain `createAgent` with streaming
   to a session event bus.
-- **Approvals.** `ApprovalService` gates Shell (and writes outside the project root). Persist
-  "always allow" keys in `.luminous/approvals.json`.
+- **Approvals.** `ApprovalService` gates Shell (and writes outside the project root). Each
+  prompt is a one-shot `y`/`n` decision (no persisted allowlist), and a denial stops
+  the run the same way esc does, so you can explain why and steer.
 - **Sessions.** Chat + message history land in `.luminous/sessions/` for `/resume`.

@@ -1,4 +1,4 @@
-export type TaskStatus = "success" | "error" | "step_cap";
+export type TaskStatus = "success" | "error" | "step_cap" | "cancelled";
 
 /** Outcome of a single agent run (used by the run loop and session bus). */
 export interface TaskReport {

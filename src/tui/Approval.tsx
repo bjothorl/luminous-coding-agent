@@ -12,7 +12,9 @@ export function Approval({ request }: { request: ApprovalRequest }) {
         {request.kind === "shell" ? "run: " : "write: "}
         <Text bold>{request.detail}</Text>
       </Text>
-      <Text dimColor>[y] allow once {"\u00B7"} [a] always allow {"\u00B7"} [n] deny</Text>
+      <Text dimColor>
+        [y] allow once {"\u00B7"} [n] deny (stops the run; then explain and steer)
+      </Text>
     </Box>
   );
 }

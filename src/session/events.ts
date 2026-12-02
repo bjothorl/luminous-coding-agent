@@ -9,11 +9,9 @@ export interface ApprovalRequest {
   kind: ApprovalKind;
   /** Human-readable description, e.g. the shell command or file path. */
   detail: string;
-  /** Key used for the "always allow" list. */
-  allowKey: string;
 }
 
-export type ApprovalDecision = "allow" | "always" | "deny";
+export type ApprovalDecision = "allow" | "deny";
 
 export type SessionEvent =
   | { type: "agent:start"; agentId: string; model: string; task: string }

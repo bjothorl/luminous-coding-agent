@@ -67,7 +67,7 @@ async function main(): Promise<void> {
   const config = loadConfig(cwd);
   const bus = new SessionBus();
   const headless = args.print !== undefined;
-  const approvals = new ApprovalService(bus, cwd, headless ? "auto" : "interactive");
+  const approvals = new ApprovalService(bus, headless ? "auto" : "interactive");
 
   const deps: AgentDeps = {
     cwd,

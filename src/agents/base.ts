@@ -128,14 +128,17 @@ export abstract class BaseAgent {
       }
     } catch (err) {
       const e = err as Error;
-      if (e.name === "GraphRecursionError") {
+      if (options.signal?.aborted) {
+        status = "cancelled";
+        errorText = "Run stopped before the task completed.";
+      } else if (e.name === "GraphRecursionError") {
         status = "step_cap";
         errorText = `Step cap of ${modelCfg.maxSteps} reached before the task completed.`;
       } else {
         status = "error";
         errorText = e.message;
       }
-      bus.emit({ type: "agent:error", agentId: this.id, error: errorText });
+      if (status !== "cancelled") bus.emit({ type: "agent:error", agentId: this.id, error: errorText });
     }
 
     if (finalMessages.length > 0) {

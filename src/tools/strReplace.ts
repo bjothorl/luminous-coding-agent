@@ -38,7 +38,7 @@ export class StrReplaceTool extends LuminousTool<typeof schema> {
     }
 
     if (!this.isInsideProject(file)) {
-      const ok = await this.ctx.approvals.require("write", `edit ${file}`, `write:${file}`, this.ctx.agentId);
+      const ok = await this.ctx.approvals.require("write", `edit ${file}`, this.ctx.agentId);
       if (!ok) return `Error: user denied editing file outside the project root: ${input.path}`;
     }
 

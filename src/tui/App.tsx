@@ -14,7 +14,6 @@ import { formatTokens } from "../session/usage.js";
 import { Approval } from "./Approval.js";
 import { Chat, countChatLines, type ChatItem } from "./Chat.js";
 import type { MouseInput } from "./mouse.js";
-import { StatusBar } from "./StatusBar.js";
 
 export interface AppServices {
   bus: SessionBus;
@@ -48,7 +47,6 @@ export function App({ services }: { services: AppServices }) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [scrollBack, setScrollBack] = useState(0);
-  const [dontCare, setDontCare] = useState(() => approvals.isDontCare());
   const [, setTick] = useState(0);
 
   const abortRef = useRef<AbortController | undefined>(undefined);
@@ -96,30 +94,14 @@ export function App({ services }: { services: AppServices }) {
     return text;
   }, [addChat, clearStream]);
 
-  const toggleLastToolExpand = useCallback(() => {
-    setChatItems((prev) => {
-      let lastToolIndex = -1;
-      for (let i = prev.length - 1; i >= 0; i--) {
-        if (prev[i].kind === "tool") {
-          lastToolIndex = i;
-          break;
-        }
-      }
-      if (lastToolIndex < 0) return prev;
-      const next = prev.map((item, i) =>
-        i === lastToolIndex ? { ...item, expanded: !item.expanded } : item
-      );
-      syncChatToStore(next);
-      return next;
-    });
-  }, [syncChatToStore]);
+  const cancelRun = useCallback((note: string) => {
+    abortRef.current?.abort();
+    addChat({ kind: "info", text: `(${note})` });
+  }, [addChat]);
 
-  // Re-render every second while busy so status feels alive.
   useEffect(() => {
-    if (!busy) return;
-    const timer = setInterval(() => setTick((t) => t + 1), 1000);
-    return () => clearInterval(timer);
-  }, [busy]);
+    approvals.setAbortHandler(() => cancelRun("denied - run stopped; send a message to explain and steer"));
+  }, [approvals, cancelRun]);
 
   useEffect(() => {
     if (!stdout) return;
@@ -151,7 +133,6 @@ export function App({ services }: { services: AppServices }) {
             label: event.tool,
             text: event.detail,
             input: event.input,
-            expanded: false,
           });
           toolRows.current.set(event.callId, rowId);
           break;
@@ -197,14 +178,10 @@ export function App({ services }: { services: AppServices }) {
   useInput((inputChar, key) => {
     if (pendingApproval) {
       const c = inputChar.toLowerCase();
-      if (c === "y" || c === "a" || c === "n") {
-        bus.resolveApproval(pendingApproval.id, c === "y" ? "allow" : c === "a" ? "always" : "deny");
+      if (c === "y" || c === "n") {
+        bus.resolveApproval(pendingApproval.id, c === "y" ? "allow" : "deny");
         setApprovalQueue((prev) => prev.slice(1));
       }
-      return;
-    }
-    if (key.ctrl && inputChar.toLowerCase() === "o") {
-      toggleLastToolExpand();
       return;
     }
     if (key.upArrow) {
@@ -233,8 +210,7 @@ export function App({ services }: { services: AppServices }) {
       return;
     }
     if (key.escape && busy) {
-      abortRef.current?.abort();
-      addChat({ kind: "info", text: "(cancelling...)" });
+      cancelRun("cancelling...");
     }
   });
 
@@ -260,24 +236,23 @@ export function App({ services }: { services: AppServices }) {
           text: [
             "/dontcare  toggle shell auto-approve for this session",
             "/model     show resolved model endpoint",
-            "/cost      show token usage",
+            "/usage     show token usage (in / out / context)",
             "/resume    list saved sessions, or /resume <filename> to load one",
             "/clear     clear chat and agent memory",
             "/exit      quit",
             "",
-            "Ctrl+O expands/collapses the latest tool input/output",
+            "esc cancels a run; a denied approval stops it the same way, so you can explain and steer",
           ].join("\n"),
         });
         return true;
       }
       if (cmd === "/dontcare") {
         const enabled = approvals.toggleDontCare();
-        setDontCare(enabled);
         addChat({
           kind: "info",
           text: enabled
             ? "dontcare on — shell runs without approval prompts"
-            : "dontcare off — shell requires y/a/n approval",
+            : "dontcare off — shell requires y/n approval",
         });
         return true;
       }
@@ -289,10 +264,14 @@ export function App({ services }: { services: AppServices }) {
         });
         return true;
       }
-      if (cmd === "/cost") {
+      if (cmd === "/usage") {
         addChat({
           kind: "info",
-          text: `tokens: ${formatTokens(usage.input)} in + ${formatTokens(usage.output)} out = ${formatTokens(usage.total)} total`,
+          text: [
+            `tokens: ${formatTokens(usage.input)} in + ${formatTokens(usage.output)} out = ${formatTokens(usage.total)} total`,
+            `context: ${usage.context > 0 ? formatTokens(usage.context) : "\u2014"}`,
+            `approvals: ${approvals.isDontCare() ? "dontcare (no prompts)" : "interactive (y/n)"}`,
+          ].join("\n"),
         });
         return true;
       }
@@ -373,6 +352,7 @@ export function App({ services }: { services: AppServices }) {
         .run(text, { signal: controller.signal })
         .then((report) => {
           const remainder = flushStream();
+          if (report.status === "cancelled") return;
           const finalText = report.summary.trim();
           if (finalText && finalText !== remainder) {
             if (!remainder) addChat({ kind: "assistant", text: finalText });
@@ -391,7 +371,7 @@ export function App({ services }: { services: AppServices }) {
 
   const rows = stdout?.rows ?? 35;
   const columns = stdout?.columns ?? 100;
-  const chatHeight = rows - 1 - 1 - 3 - 1 - (pendingApproval ? 5 : 0);
+  const chatHeight = rows - 1 - 1 - 3 - (pendingApproval ? 5 : 0);
   const chatWidth = columns - 2;
 
   scrollMetricsRef.current = {
@@ -432,15 +412,6 @@ export function App({ services }: { services: AppServices }) {
           focus={pendingApproval === undefined}
         />
       </Box>
-
-      <StatusBar
-        status={{
-          input: usage.input,
-          output: usage.output,
-          context: usage.context,
-          dontCare,
-        }}
-      />
     </Box>
   );
 }

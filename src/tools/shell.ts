@@ -11,12 +11,6 @@ const schema = z.object({
 const MAX_OUTPUT = 30_000;
 const DEFAULT_TIMEOUT = 60_000;
 
-/** Key used for "always allow": the first token of the command (e.g. "npm"). */
-function allowKeyFor(command: string): string {
-  const first = command.trim().split(/\s+/)[0] ?? command;
-  return `shell:${first}`;
-}
-
 export class ShellTool extends LuminousTool<typeof schema> {
   name = "Shell";
   description =
@@ -37,7 +31,7 @@ export class ShellTool extends LuminousTool<typeof schema> {
   protected async execute(input: z.infer<typeof schema>): Promise<string> {
     const cwd = input.working_directory ? this.resolvePath(input.working_directory) : this.ctx.cwd;
 
-    const ok = await this.ctx.approvals.require("shell", input.command, allowKeyFor(input.command), this.ctx.agentId);
+    const ok = await this.ctx.approvals.require("shell", input.command, this.ctx.agentId);
     if (!ok) {
       return "Error: user denied permission to run this command.";
     }

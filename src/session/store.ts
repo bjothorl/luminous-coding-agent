@@ -12,7 +12,7 @@ export interface SessionDocument {
   updatedAt: number;
   messages: StoredMessage[];
   usage: { input: number; output: number; context: number };
-  chat: Omit<ChatItem, "id" | "expanded">[];
+  chat: Omit<ChatItem, "id">[];
 }
 
 export interface SessionSummary {
@@ -34,11 +34,6 @@ function emptyDocument(now = Date.now()): SessionDocument {
   };
 }
 
-function stripExpanded(item: Omit<ChatItem, "id">): Omit<ChatItem, "id" | "expanded"> {
-  const { expanded: _expanded, ...rest } = item;
-  return rest;
-}
-
 function parseDocument(raw: unknown): SessionDocument | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const doc = raw as Partial<SessionDocument>;
@@ -53,7 +48,7 @@ function parseDocument(raw: unknown): SessionDocument | undefined {
       output: doc.usage?.output ?? 0,
       context: doc.usage?.context ?? 0,
     },
-    chat: Array.isArray(doc.chat) ? doc.chat.map((c) => stripExpanded(c as Omit<ChatItem, "id">)) : [],
+    chat: Array.isArray(doc.chat) ? doc.chat : [],
   };
 }
 
@@ -159,7 +154,7 @@ export class SessionStore {
   }
 
   setChat(chat: Omit<ChatItem, "id">[]): void {
-    this.doc.chat = chat.map(stripExpanded);
+    this.doc.chat = chat;
     this.flush();
   }
 

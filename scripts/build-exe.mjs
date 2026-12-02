@@ -1,8 +1,10 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
 // Builds a standalone executable: dist-exe/luminous.exe
+// and installs it to ~/.local/bin (the PATH entry the shell resolves `luminous` to).
 //
 // ink statically imports the optional peer dep react-devtools-core, which the
 // bundler cannot resolve unless the package exists on disk. A no-op stub is
@@ -30,4 +32,16 @@ if (res.error) {
   console.error(`build:exe failed: ${res.error.message}\nIs bun installed? https://bun.io`);
   process.exit(1);
 }
-process.exit(res.status ?? 1);
+if (res.status !== 0) process.exit(res.status ?? 1);
+
+// Install to ~/.local/bin so the freshly built binary is the one PATH resolves.
+const binDir = path.join(os.homedir(), ".local", "bin");
+try {
+  fs.mkdirSync(binDir, { recursive: true });
+  const installed = path.join(binDir, path.basename(out));
+  fs.copyFileSync(out, installed);
+  console.log(`installed: ${installed}`);
+} catch (err) {
+  console.error(`build ok, but install to ${binDir} failed: ${err.message}`);
+  process.exit(1);
+}

@@ -12,14 +12,11 @@ export interface ChatItem {
   /** Truncated tool output snippet. */
   output?: string;
   ok?: boolean;
-  /** UI-only: expand tool I/O (not persisted). */
-  expanded?: boolean;
 }
 
 const STREAMING_ID = -1;
 
 const MIN_SNIPPET_WIDTH = 20;
-const EXPANDED_MAX_LINES = 24;
 
 type InkColor = "black" | "red" | "green" | "yellow" | "blue" | "magenta" | "cyan" | "white";
 
@@ -81,26 +78,6 @@ function lineCountHint(text: string | undefined): string {
   return `${n} line${n === 1 ? "" : "s"}`;
 }
 
-function pushCappedBlock(
-  lines: DisplayLine[],
-  label: string,
-  body: string,
-  width: number
-): void {
-  lines.push({ text: `    ${label}`, dimColor: true });
-  const wrapped = wrapText(body, Math.max(10, width - 4));
-  const capped = wrapped.slice(0, EXPANDED_MAX_LINES);
-  for (const line of capped) {
-    lines.push({ text: `    ${line}`, dimColor: true });
-  }
-  if (wrapped.length > EXPANDED_MAX_LINES) {
-    lines.push({
-      text: `    … (${wrapped.length - EXPANDED_MAX_LINES} more lines · Ctrl+O)`,
-      dimColor: true,
-    });
-  }
-}
-
 function itemToLines(item: ChatItem, width: number): DisplayLine[] {
   const lines: DisplayLine[] = [];
   switch (item.kind) {
@@ -117,23 +94,14 @@ function itemToLines(item: ChatItem, width: number): DisplayLine[] {
     case "tool": {
       const mark = item.ok === false ? "\u2717" : "\u2192";
       const name = item.label ?? "tool";
-      if (item.expanded) {
-        pushWrapped(lines, `  ${mark} ${name} ${item.text}`, width, { dimColor: true });
-        if (item.input) pushCappedBlock(lines, "in:", item.input, width);
-        if (item.output) pushCappedBlock(lines, "out:", item.output, width);
-        if (!item.input && !item.output) {
-          lines.push({ text: "    (no I/O captured)", dimColor: true });
-        }
-      } else {
-        const prefix = `  ${mark} ${name} `;
-        const hint = item.output || item.input ? ` · ${lineCountHint(item.output || item.input)}` : "";
-        const snippet = oneLineSnippet(
-          item.output || item.input || item.text,
-          Math.max(MIN_SNIPPET_WIDTH, width - prefix.length - hint.length)
-        );
-        const row = snippet ? `${prefix}${snippet}${hint}` : `${prefix}${item.text}`;
-        pushWrapped(lines, row, width, { dimColor: true });
-      }
+      const prefix = `  ${mark} ${name} `;
+      const hint = item.output || item.input ? ` \u00B7 ${lineCountHint(item.output || item.input)}` : "";
+      const snippet = oneLineSnippet(
+        item.output || item.input || item.text,
+        Math.max(MIN_SNIPPET_WIDTH, width - prefix.length - hint.length)
+      );
+      const row = snippet ? `${prefix}${snippet}${hint}` : `${prefix}${item.text}`;
+      pushWrapped(lines, row, width, { dimColor: true });
       break;
     }
     case "error":

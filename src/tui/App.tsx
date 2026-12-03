@@ -53,6 +53,8 @@ export function App({ services }: { services: AppServices }) {
   );
   const [streamingText, setStreamingText] = useState("");
   const [approvalQueue, setApprovalQueue] = useState<ApprovalRequest[]>([]);
+  /** Same queue as a ref, so the event handler can read the head without re-subscribing. */
+  const approvalQueueRef = useRef<ApprovalRequest[]>([]);
   const [input, setInput] = useState("");
   const inputRef = useRef("");
   /** Draft parked while an approval gate is up, so its placeholder can show. */
@@ -98,15 +100,15 @@ export function App({ services }: { services: AppServices }) {
 
   /**
    * Opens the panel overlay. Returns the content it opened so late async results
-   * can check they still own it. Command results close themselves after
-   * `PANEL_AUTO_CLOSE_MS`; an approval panel waits for the decision.
+   * can check they still own it. A panel closes after `PANEL_AUTO_CLOSE_MS`
+   * unless it is held open for something still pending (a decision, a result).
    */
   const openPanel = useCallback(
     (content: PanelContent) => {
       panelRef.current = content;
       setPanel(content);
       clearPanelTimer();
-      if (content.sticky) return content;
+      if (content.holdOpen) return content;
 
       panelTimer.current = setTimeout(() => {
         if (panelRef.current !== content) return;
@@ -119,17 +121,21 @@ export function App({ services }: { services: AppServices }) {
     [clearPanelTimer]
   );
 
-  /** Command results land in the panel and close themselves. */
+  /**
+   * Command results land in the panel and close themselves. `holdOpen` keeps it
+   * up until a late result arrives instead.
+   */
   const showPanel = useCallback(
-    (title: string, lines: MarkdownSegment[][]) => openPanel({ title, lines }),
+    (title: string, lines: MarkdownSegment[][], holdOpen = false) =>
+      openPanel({ title, lines, holdOpen }),
     [openPanel]
   );
 
   /** Fills a panel only if it is still the open one (a late result may arrive after it closed). */
   const fillPanel = useCallback(
-    (content: PanelContent, title: string, lines: MarkdownSegment[][]) => {
+    (content: PanelContent, next: PanelContent) => {
       if (panelRef.current !== content) return;
-      openPanel({ title, lines });
+      openPanel(next);
     },
     [openPanel]
   );
@@ -139,6 +145,12 @@ export function App({ services }: { services: AppServices }) {
     panelRef.current = undefined;
     setPanel(undefined);
   }, [clearPanelTimer]);
+
+  /** The gate stays open until answered, so it is always the panel while pending. */
+  const showApprovalPanel = useCallback(
+    (request: ApprovalRequest) => openPanel(approvalPanel(request)),
+    [openPanel]
+  );
 
   const addChat = useCallback(
     (item: Omit<ChatItem, "id">) => {
@@ -240,15 +252,18 @@ export function App({ services }: { services: AppServices }) {
           // Park any draft so the input can show the y/n instruction.
           draftRef.current = inputRef.current;
           setInputValue("");
-          setApprovalQueue((prev) => [...prev, event.request]);
-          openPanel(approvalPanel(event.request));
+          const next = [...approvalQueueRef.current, event.request];
+          approvalQueueRef.current = next;
+          setApprovalQueue(next);
+          // y/n answers the head of the queue, so the panel must show the head.
+          if (next.length === 1) showApprovalPanel(event.request);
           break;
         }
         default:
           break;
       }
     });
-  }, [bus, addChat, flushStream, openPanel, setInputValue, syncChatToStore]);
+  }, [bus, addChat, flushStream, setInputValue, showApprovalPanel, syncChatToStore]);
 
   const pendingApproval = approvalQueue[0];
 
@@ -257,8 +272,12 @@ export function App({ services }: { services: AppServices }) {
       const c = inputChar.toLowerCase();
       if (c === "y" || c === "n") {
         bus.resolveApproval(pendingApproval.id, c === "y" ? "allow" : "deny");
-        setApprovalQueue((prev) => prev.slice(1));
-        closePanel();
+        const rest = approvalQueueRef.current.slice(1);
+        approvalQueueRef.current = rest;
+        setApprovalQueue(rest);
+        // The gate is only over once the last request is answered.
+        if (rest.length > 0) showApprovalPanel(rest[0]);
+        else closePanel();
         // Give back the draft the gate parked.
         setInputValue(draftRef.current);
         draftRef.current = "";
@@ -353,11 +372,14 @@ export function App({ services }: { services: AppServices }) {
         return true;
       }
       if (cmd === "/mcp") {
-        const content = showPanel("mcp", panelLines("connecting..."));
+        // Held open: connecting can outlast the auto-close, so the result still lands.
+        const content = showPanel("mcp", panelLines("connecting..."), true);
         mcp
           .ensureAll()
-          .then((servers) => fillPanel(content, "mcp", renderStatus(servers)))
-          .catch((err) => fillPanel(content, "mcp", panelLines(`error: ${(err as Error).message}`)));
+          .then((servers) => fillPanel(content, { title: "mcp", lines: renderStatus(servers) }))
+          .catch((err) =>
+            fillPanel(content, { title: "mcp", lines: panelLines(`error: ${(err as Error).message}`) })
+          );
         return true;
       }
       if (cmd === "/usage") {

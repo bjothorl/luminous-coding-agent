@@ -15,8 +15,8 @@ export interface PanelContent {
   lines: MarkdownSegment[][];
   /** Overrides the title colour (e.g. the approval gate). */
   titleStyle?: MarkdownStyle;
-  /** Stays until it is answered, so it never auto-closes. */
-  sticky?: boolean;
+  /** Held open until its result arrives, so it does not auto-close. */
+  holdOpen?: boolean;
 }
 
 /** Plain text as panel rows. */
@@ -39,7 +39,7 @@ export function approvalPanel(request: ApprovalRequest): PanelContent {
     title: `approval \u00B7 ${request.agentId}`,
     titleStyle: { color: "yellow", bold: true },
     lines: [[{ text: `${kindLabel(request.kind)}: ${request.detail}` }]],
-    sticky: true,
+    holdOpen: true,
   };
 }
 
@@ -122,15 +122,13 @@ export function Panel({
   rows,
   width,
   left = 0,
-  bottom = 0,
 }: {
   rows: MarkdownLine[];
   width: number;
   left?: number;
-  bottom?: number;
 }) {
   return (
-    <Box position="absolute" bottom={bottom} left={left} width={width} flexDirection="column">
+    <Box position="absolute" bottom={0} left={left} width={width} flexDirection="column">
       {rows.map((line, i) => (
         <Text key={i} wrap="truncate">
           {line.segments.map((segment, j) => (

@@ -3,6 +3,7 @@ import { GrepTool } from "../tools/grep.js";
 import { ReadTool } from "../tools/read.js";
 import { ShellTool } from "../tools/shell.js";
 import { StrReplaceTool } from "../tools/strReplace.js";
+import { McpTool } from "../tools/mcp.js";
 import { BaseAgent, type AgentDeps } from "./base.js";
 
 /**
@@ -32,6 +33,13 @@ export class CodingAgent extends BaseAgent {
   }
 
   protected buildTools(ctx: ToolContext): LuminousTool[] {
-    return [new ReadTool(ctx), new GrepTool(ctx), new StrReplaceTool(ctx), new ShellTool(ctx)];
+    const tools: LuminousTool[] = [
+      new ReadTool(ctx),
+      new GrepTool(ctx),
+      new StrReplaceTool(ctx),
+      new ShellTool(ctx),
+    ];
+    if (this.deps.mcp.list().length > 0) tools.push(new McpTool(ctx, this.deps.mcp));
+    return tools;
   }
 }

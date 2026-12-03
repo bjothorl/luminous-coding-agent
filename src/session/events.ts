@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { TaskReport } from "../types.js";
 
-export type ApprovalKind = "shell" | "write";
+export type ApprovalKind = "shell" | "write" | "mcp";
 
 export interface ApprovalRequest {
   id: string;

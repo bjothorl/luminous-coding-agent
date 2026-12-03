@@ -6,6 +6,7 @@ import {
 } from "@langchain/core/messages";
 import type { LuminousConfig } from "../config/index.js";
 import { resolveModelConfig } from "../config/index.js";
+import type { McpRegistry } from "../mcp/registry.js";
 import { createChatModel } from "../providers/index.js";
 import type { ApprovalService } from "../session/approvals.js";
 import type { SessionBus } from "../session/events.js";
@@ -18,6 +19,7 @@ export interface AgentDeps {
   config: LuminousConfig;
   bus: SessionBus;
   approvals: ApprovalService;
+  mcp: McpRegistry;
 }
 
 export interface RunOptions {
@@ -72,6 +74,7 @@ export abstract class BaseAgent {
       agentId: this.id,
       bus,
       approvals: this.deps.approvals,
+      signal: options.signal,
       tracker,
     };
 

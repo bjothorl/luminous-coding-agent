@@ -1,7 +1,10 @@
-import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import * as z from "zod";
+import { McpServerSchema } from "./mcp.js";
+import { ConfigError, deepMerge, readJsonIfExists } from "./util.js";
+
+export { ConfigError } from "./util.js";
 
 const ConfigSchema = z.object({
   /** Default OpenAI-compatible endpoint (your llama.cpp server). */
@@ -12,6 +15,8 @@ const ConfigSchema = z.object({
   model: z.string().default("default"),
   temperature: z.number().default(0.2),
   maxSteps: z.number().int().positive().default(80),
+  /** Standard MCP server map: { name: { command, args, env } } or { name: { url, headers } }. */
+  mcpServers: z.record(z.string(), McpServerSchema).default({}),
 });
 
 export type LuminousConfig = z.infer<typeof ConfigSchema>;
@@ -22,50 +27,6 @@ export interface ResolvedModelConfig {
   apiKey: string;
   temperature: number;
   maxSteps: number;
-}
-
-export class ConfigError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ConfigError";
-  }
-}
-
-function readJsonIfExists(file: string): Record<string, unknown> | undefined {
-  try {
-    if (!fs.existsSync(file)) return undefined;
-    const raw = fs.readFileSync(file, "utf8");
-    return JSON.parse(raw);
-  } catch (err) {
-    const e = err as NodeJS.ErrnoException;
-    const reason = e.code === "EACCES"
-      ? "permission denied"
-      : e instanceof SyntaxError
-      ? "invalid JSON"
-      : e.message;
-    throw new ConfigError(
-      `Cannot load config file: ${reason}\n  → ${file}`
-    );
-  }
-}
-
-function deepMerge(base: Record<string, any>, override: Record<string, any>): Record<string, any> {
-  const out: Record<string, any> = { ...base };
-  for (const [key, value] of Object.entries(override)) {
-    if (
-      value !== null &&
-      typeof value === "object" &&
-      !Array.isArray(value) &&
-      typeof out[key] === "object" &&
-      out[key] !== null &&
-      !Array.isArray(out[key])
-    ) {
-      out[key] = deepMerge(out[key], value);
-    } else {
-      out[key] = value;
-    }
-  }
-  return out;
 }
 
 export function globalConfigPath(): string {

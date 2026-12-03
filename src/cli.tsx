@@ -5,6 +5,7 @@ import { render } from "ink";
 import { CodingAgent } from "./agents/agent.js";
 import type { AgentDeps } from "./agents/base.js";
 import { loadConfig, ConfigError } from "./config/index.js";
+import { McpRegistry } from "./mcp/registry.js";
 import { ApprovalService } from "./session/approvals.js";
 import { SessionBus } from "./session/events.js";
 import { deserializeMessages } from "./session/messages.js";
@@ -45,14 +46,18 @@ Usage:
   luminous --resume        resume the latest saved session
   luminous --cwd <dir>     use <dir> as the project root
 
-Tools: Shell (human-gated; /dontcare toggles), Grep, Read, StrReplace
+Tools: Shell (human-gated; /dontcare toggles), Grep, Read, StrReplace,
+       Mcp (calls servers from the mcpServers config block)
 
 Configuration (~/.luminous/config.json, overridden by <project>/.luminous/config.json):
   {
     "baseURL": "http://localhost:8080/v1",
     "model": "qwen3-32b",
     "temperature": 0.2,
-    "maxSteps": 80
+    "maxSteps": 80,
+    "mcpServers": {
+      "github": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"] }
+    }
   }
 `;
 
@@ -68,18 +73,24 @@ async function main(): Promise<void> {
   const bus = new SessionBus();
   const headless = args.print !== undefined;
   const approvals = new ApprovalService(bus, headless ? "auto" : "interactive");
+  const mcp = new McpRegistry(config.mcpServers);
 
   const deps: AgentDeps = {
     cwd,
     config,
     bus,
     approvals,
+    mcp,
   };
   const agent = new CodingAgent(deps);
 
   if (headless) {
     const usage = new UsageTracker(bus);
-    await runHeadless(args.print!, agent, bus, usage);
+    try {
+      await runHeadless(args.print!, agent, bus, usage);
+    } finally {
+      await mcp.close();
+    }
     return;
   }
 
@@ -109,6 +120,7 @@ async function main(): Promise<void> {
         approvals,
         usage,
         store,
+        mcp,
         mouse,
       }}
     />,
@@ -123,6 +135,7 @@ async function main(): Promise<void> {
     await instance.waitUntilExit();
   } finally {
     mouse?.dispose();
+    await mcp.close();
   }
 }
 

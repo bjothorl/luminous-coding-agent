@@ -3,5 +3,23 @@
   "apiKey": "sk-local",
   "model": "qwen3-32b",
   "temperature": 0.2,
-  "maxSteps": 80
+  "maxSteps": 80,
+  "mcpServers": {
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": { "GITHUB_TOKEN": "..." }
+    },
+    "files": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
+    },
+    "remote": {
+      "type": "http",
+      "url": "https://example.com/mcp",
+      "headers": { "authorization": "Bearer ..." },
+      "timeout_ms": 30000,
+      "auto_approve": true
+    }
+  }
 }

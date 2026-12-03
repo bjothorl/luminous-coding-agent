@@ -10,6 +10,8 @@ import type { ApprovalRequest, SessionBus } from "../session/events.js";
 import { SessionStore, RESUME_LIST_LIMIT } from "../session/store.js";
 import { deserializeMessages } from "../session/messages.js";
 import type { UsageTracker } from "../session/usage.js";
+import type { McpRegistry } from "../mcp/registry.js";
+import { renderStatus } from "../mcp/render.js";
 import { formatTokens } from "../session/usage.js";
 import { Approval } from "./Approval.js";
 import { Chat, countChatLines, type ChatItem } from "./Chat.js";
@@ -23,6 +25,7 @@ export interface AppServices {
   approvals: ApprovalService;
   usage: UsageTracker;
   store: SessionStore;
+  mcp: McpRegistry;
   mouse?: MouseInput;
 }
 
@@ -32,7 +35,7 @@ const WHEEL_SCROLL_LINES = 3;
 let chatSeq = 0;
 
 export function App({ services }: { services: AppServices }) {
-  const { bus, config, cwd, agent, approvals, usage, store } = services;
+  const { bus, config, cwd, agent, approvals, usage, store, mcp } = services;
   const { exit } = useApp();
   const { stdout } = useStdout();
 
@@ -236,6 +239,7 @@ export function App({ services }: { services: AppServices }) {
           text: [
             "/dontcare  toggle shell auto-approve for this session",
             "/model     show resolved model endpoint",
+            "/mcp       show configured MCP servers (status only - never connects)",
             "/usage     show token usage (in / out / context)",
             "/resume list   last " + RESUME_LIST_LIMIT + " sessions, newest update first",
             "/resume last   load the last session with content",
@@ -264,6 +268,10 @@ export function App({ services }: { services: AppServices }) {
           kind: "info",
           text: `${m.model} @ ${m.baseURL} (temp ${m.temperature}, maxSteps ${m.maxSteps})`,
         });
+        return true;
+      }
+      if (cmd === "/mcp") {
+        addChat({ kind: "info", text: renderStatus(mcp.list()) });
         return true;
       }
       if (cmd === "/usage") {
@@ -344,7 +352,7 @@ export function App({ services }: { services: AppServices }) {
       }
       return false;
     },
-    [addChat, agent, applySession, approvals, busy, clearStream, config, exit, store, usage]
+    [addChat, agent, applySession, approvals, busy, clearStream, config, exit, mcp, store, usage]
   );
 
   const handleSubmit = useCallback(

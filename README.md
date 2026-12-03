@@ -2,7 +2,7 @@
 
 A simple terminal coding agent (in the spirit of Claude Code / opencode): **one agent, four tools,
 full-width chat.** Talks to your own llama.cpp server (or any OpenAI-compatible endpoint) via
-LangChain v1's `createAgent`.
+LangChain v1's `createAgent`. MCP servers add a fifth tool (`Mcp`) when configured.
 
 ```text
 ┌─────────────────────────────────────┐
@@ -14,6 +14,7 @@ LangChain v1's `createAgent`.
 ┌─────────────────────────────────────┐
 │  CodingAgent (createAgent)          │
 │  Shell · Grep · Read · StrReplace   │
+│  Mcp (when mcpServers is configured)│
 └─────────────────────────────────────┘
 ```
 
@@ -68,9 +69,29 @@ Global config lives in `~/.luminous/config.json`; per-project overrides in
   "apiKey": "sk-local",
   "model": "qwen3-32b",
   "temperature": 0.2,
-  "maxSteps": 80
+  "maxSteps": 80,
+  "mcpServers": {
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": { "GITHUB_TOKEN": "..." }
+    },
+    "remote": {
+      "type": "http",
+      "url": "https://example.com/mcp",
+      "headers": { "authorization": "Bearer ..." }
+    }
+  }
 }
 ```
+
+### `mcpServers`
+
+Standard MCP server map. `type` is inferred: `stdio` when `command` is present, `http`
+when only `url` is. Optional per-server extras: `disabled`, `timeout_ms` (30000),
+`auto_approve` (skip the y/n gate for that server's tools). Servers connect lazily on
+first use, and a server that fails to connect is reported as an error without taking the
+session down.
 
 ## Tools
 
@@ -80,6 +101,7 @@ Global config lives in `~/.luminous/config.json`; per-project overrides in
 | **Grep** | Search file contents; content mode includes surrounding context lines. |
 | **StrReplace** | Exact string edits in existing files. Create new files via Shell. |
 | **Shell** | Run commands. Human-gated by default (`y` allow / `n` deny). |
+| **Mcp** | Call a tool on an MCP server. No `serverName` lists every server and its tools; `serverName` alone lists that server's tools with their parameter schemas; `serverName` + `input.toolName` runs it with `input.inputParameters`. |
 
 ### `/dontcare`
 
@@ -105,6 +127,7 @@ inline bold/italic/code. User text is shown as typed.
 - `/help` — list commands
 - `/dontcare` — toggle shell auto-approve (state shows in the input placeholder)
 - `/model` — show resolved model endpoint
+- `/mcp` — show configured MCP servers (status snapshot only; it never connects)
 - `/usage` — token usage (in / out / context)
 - `/resume list` — last 5 sessions, newest update first
 - `/resume last` — load the last session with content (empty ones are skipped/removed)

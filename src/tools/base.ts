@@ -13,6 +13,8 @@ export interface ToolContext {
   agentId: string;
   bus: SessionBus;
   approvals: ApprovalService;
+  /** Abort signal of the current run, so long calls (e.g. MCP) can be cancelled. */
+  signal?: AbortSignal;
   /** Mechanical tracking used to assemble the TaskReport (tool call count). */
   tracker: {
     toolCallCount: number;

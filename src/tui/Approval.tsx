@@ -1,6 +1,12 @@
 import React from "react";
 import { Box, Text } from "ink";
-import type { ApprovalRequest } from "../session/events.js";
+import type { ApprovalKind, ApprovalRequest } from "../session/events.js";
+
+function kindLabel(kind: ApprovalKind): string {
+  if (kind === "shell") return "run: ";
+  if (kind === "mcp") return "mcp call: ";
+  return "write: ";
+}
 
 export function Approval({ request }: { request: ApprovalRequest }) {
   return (
@@ -9,7 +15,7 @@ export function Approval({ request }: { request: ApprovalRequest }) {
         {"\u26A0"} approval needed {"\u00B7"} {request.agentId}
       </Text>
       <Text wrap="truncate-end">
-        {request.kind === "shell" ? "run: " : "write: "}
+        {kindLabel(request.kind)}
         <Text bold>{request.detail}</Text>
       </Text>
       <Text dimColor>

@@ -13,8 +13,9 @@ import type { UsageTracker } from "../session/usage.js";
 import type { McpRegistry } from "../mcp/registry.js";
 import { renderStatus } from "../mcp/render.js";
 import { formatTokens } from "../session/usage.js";
-import { Approval } from "./Approval.js";
 import { Chat, countChatLines, type ChatItem } from "./Chat.js";
+import { approvalPanel, Panel, panelLines, panelRows, type PanelContent } from "./Panel.js";
+import type { MarkdownSegment } from "./markdown.js";
 import type { MouseInput } from "./mouse.js";
 
 export interface AppServices {
@@ -32,6 +33,11 @@ export interface AppServices {
 const ARROW_SCROLL_LINES = 1;
 const WHEEL_SCROLL_LINES = 3;
 
+/** The slash command panel is a small overlay, so cap how tall it can get. */
+const PANEL_MAX_ROWS = 12;
+/** Command results close themselves; the approval gate waits for a decision. */
+const PANEL_AUTO_CLOSE_MS = 5000;
+
 let chatSeq = 0;
 
 export function App({ services }: { services: AppServices }) {
@@ -48,9 +54,27 @@ export function App({ services }: { services: AppServices }) {
   const [streamingText, setStreamingText] = useState("");
   const [approvalQueue, setApprovalQueue] = useState<ApprovalRequest[]>([]);
   const [input, setInput] = useState("");
+  const inputRef = useRef("");
+  /** Draft parked while an approval gate is up, so its placeholder can show. */
+  const draftRef = useRef("");
   const [busy, setBusy] = useState(false);
   const [scrollBack, setScrollBack] = useState(0);
+  const [panel, setPanel] = useState<PanelContent | undefined>(undefined);
+  const panelRef = useRef<PanelContent | undefined>(undefined);
+  const panelTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [, setTick] = useState(0);
+
+  const clearPanelTimer = useCallback(() => {
+    if (panelTimer.current) {
+      clearTimeout(panelTimer.current);
+      panelTimer.current = undefined;
+    }
+  }, []);
+
+  const setInputValue = useCallback((value: string) => {
+    inputRef.current = value;
+    setInput(value);
+  }, []);
 
   const abortRef = useRef<AbortController | undefined>(undefined);
   const streamingRef = useRef("");
@@ -71,6 +95,50 @@ export function App({ services }: { services: AppServices }) {
     },
     [store]
   );
+
+  /**
+   * Opens the panel overlay. Returns the content it opened so late async results
+   * can check they still own it. Command results close themselves after
+   * `PANEL_AUTO_CLOSE_MS`; an approval panel waits for the decision.
+   */
+  const openPanel = useCallback(
+    (content: PanelContent) => {
+      panelRef.current = content;
+      setPanel(content);
+      clearPanelTimer();
+      if (content.sticky) return content;
+
+      panelTimer.current = setTimeout(() => {
+        if (panelRef.current !== content) return;
+        panelTimer.current = undefined;
+        panelRef.current = undefined;
+        setPanel(undefined);
+      }, PANEL_AUTO_CLOSE_MS);
+      return content;
+    },
+    [clearPanelTimer]
+  );
+
+  /** Command results land in the panel and close themselves. */
+  const showPanel = useCallback(
+    (title: string, lines: MarkdownSegment[][]) => openPanel({ title, lines }),
+    [openPanel]
+  );
+
+  /** Fills a panel only if it is still the open one (a late result may arrive after it closed). */
+  const fillPanel = useCallback(
+    (content: PanelContent, title: string, lines: MarkdownSegment[][]) => {
+      if (panelRef.current !== content) return;
+      openPanel({ title, lines });
+    },
+    [openPanel]
+  );
+
+  const closePanel = useCallback(() => {
+    clearPanelTimer();
+    panelRef.current = undefined;
+    setPanel(undefined);
+  }, [clearPanelTimer]);
 
   const addChat = useCallback(
     (item: Omit<ChatItem, "id">) => {
@@ -105,6 +173,8 @@ export function App({ services }: { services: AppServices }) {
   useEffect(() => {
     approvals.setAbortHandler(() => cancelRun("denied - send a message to explain and steer"));
   }, [approvals, cancelRun]);
+
+  useEffect(() => clearPanelTimer, [clearPanelTimer]);
 
   useEffect(() => {
     if (!stdout) return;
@@ -167,14 +237,18 @@ export function App({ services }: { services: AppServices }) {
           break;
         }
         case "approval:request": {
+          // Park any draft so the input can show the y/n instruction.
+          draftRef.current = inputRef.current;
+          setInputValue("");
           setApprovalQueue((prev) => [...prev, event.request]);
+          openPanel(approvalPanel(event.request));
           break;
         }
         default:
           break;
       }
     });
-  }, [bus, addChat, flushStream, syncChatToStore]);
+  }, [bus, addChat, flushStream, openPanel, setInputValue, syncChatToStore]);
 
   const pendingApproval = approvalQueue[0];
 
@@ -184,6 +258,10 @@ export function App({ services }: { services: AppServices }) {
       if (c === "y" || c === "n") {
         bus.resolveApproval(pendingApproval.id, c === "y" ? "allow" : "deny");
         setApprovalQueue((prev) => prev.slice(1));
+        closePanel();
+        // Give back the draft the gate parked.
+        setInputValue(draftRef.current);
+        draftRef.current = "";
       }
       return;
     }
@@ -234,70 +312,65 @@ export function App({ services }: { services: AppServices }) {
       const trimmed = command.trim();
       const cmd = trimmed.toLowerCase();
       if (cmd === "/help") {
-        addChat({
-          kind: "info",
-          text: [
-            "/dontcare  toggle shell auto-approve for this session",
-            "/model     show resolved model endpoint",
-            "/mcp       show configured MCP servers (connects, then shows status)",
-            "/usage     show token usage (in / out / context)",
-            "/resume list   last " + RESUME_LIST_LIMIT + " sessions, newest update first",
-            "/resume last   load the last session with content",
-            "/resume <id>   load one session by id or filename",
-            "/clear     clear chat and agent memory",
-            "/exit      quit",
-            "",
-            "esc cancels a run; a denied approval stops it the same way, so you can explain and steer",
-          ].join("\n"),
-        });
+        showPanel(
+          "help",
+          panelLines(
+            [
+              "/dontcare  toggle shell auto-approve for this session",
+              "/model     show resolved model endpoint",
+              "/mcp       show configured MCP servers (connects, then shows status)",
+              "/usage     show token usage (in / out / context)",
+              "/resume list   last " + RESUME_LIST_LIMIT + " sessions, newest update first",
+              "/resume last   load the last session with content",
+              "/resume <id>   load one session by id or filename",
+              "/clear     clear chat and agent memory",
+              "/exit      quit",
+              "",
+              "esc cancels a run; a denied approval stops it the same way, so you can explain and steer",
+            ].join("\n")
+          )
+        );
         return true;
       }
       if (cmd === "/dontcare") {
         const enabled = approvals.toggleDontCare();
-        addChat({
-          kind: "info",
-          text: enabled
-            ? "dontcare on — shell runs without approval prompts"
-            : "dontcare off — shell requires y/n approval",
-        });
+        showPanel(
+          "dontcare",
+          panelLines(
+            enabled
+              ? "on — shell runs without approval prompts"
+              : "off — shell requires y/n approval"
+          )
+        );
         return true;
       }
       if (cmd === "/model") {
         const m = resolveModelConfig(config);
-        addChat({
-          kind: "info",
-          text: `${m.model} @ ${m.baseURL} (temp ${m.temperature}, maxSteps ${m.maxSteps})`,
-        });
+        showPanel(
+          "model",
+          panelLines(`${m.model} @ ${m.baseURL} (temp ${m.temperature}, maxSteps ${m.maxSteps})`)
+        );
         return true;
       }
       if (cmd === "/mcp") {
-        const rowId = addChat({ kind: "info", text: "mcp: connecting..." });
+        const content = showPanel("mcp", panelLines("connecting..."));
         mcp
           .ensureAll()
-          .then((servers) => {
-            const styledLines = renderStatus(servers);
-            setChatItems((prev) => {
-              const next = prev.map((item) =>
-                item.id === rowId ? { ...item, text: "", styledLines } : item
-              );
-              syncChatToStore(next);
-              return next;
-            });
-          })
-          .catch((err) => {
-            addChat({ kind: "error", text: `mcp: ${(err as Error).message}` });
-          });
+          .then((servers) => fillPanel(content, "mcp", renderStatus(servers)))
+          .catch((err) => fillPanel(content, "mcp", panelLines(`error: ${(err as Error).message}`)));
         return true;
       }
       if (cmd === "/usage") {
-        addChat({
-          kind: "info",
-          text: [
-            `tokens: ${formatTokens(usage.input)} in + ${formatTokens(usage.output)} out = ${formatTokens(usage.total)} total`,
-            `context: ${usage.context > 0 ? formatTokens(usage.context) : "\u2014"}`,
-            `approvals: ${approvals.isDontCare() ? "dontcare (no prompts)" : "interactive (y/n)"}`,
-          ].join("\n"),
-        });
+        showPanel(
+          "usage",
+          panelLines(
+            [
+              `tokens: ${formatTokens(usage.input)} in + ${formatTokens(usage.output)} out = ${formatTokens(usage.total)} total`,
+              `context: ${usage.context > 0 ? formatTokens(usage.context) : "\u2014"}`,
+              `approvals: ${approvals.isDontCare() ? "dontcare (no prompts)" : "interactive (y/n)"}`,
+            ].join("\n")
+          )
+        );
         return true;
       }
       if (cmd === "/clear") {
@@ -307,54 +380,61 @@ export function App({ services }: { services: AppServices }) {
         setScrollBack(0);
         clearStream();
         toolRows.current.clear();
-        addChat({ kind: "info", text: "(chat and agent memory cleared)" });
+        showPanel("clear", panelLines("chat and agent memory cleared"));
         return true;
       }
       if (cmd === "/resume" || cmd.startsWith("/resume ")) {
         if (busy) {
-          addChat({ kind: "info", text: "(cannot resume while a run is in progress)" });
+          showPanel("resume", panelLines("cannot resume while a run is in progress"));
           return true;
         }
         const arg = trimmed.slice("/resume".length).trim();
         if (arg === "last") {
           const doc = store.loadLatestSession();
           if (!doc) {
-            addChat({ kind: "info", text: "(no saved session in this directory)" });
+            showPanel("resume", panelLines("no saved session in this directory"));
             return true;
           }
           applySession(doc);
-          addChat({ kind: "info", text: `resumed ${doc.id} (${path.basename(store.sessionFile())})` });
+          showPanel("resume", panelLines(`resumed ${doc.id} (${path.basename(store.sessionFile())})`));
           return true;
         }
 
         if (!arg || arg === "list") {
           const sessions = store.listSessions();
           if (sessions.length === 0) {
-            addChat({ kind: "info", text: "(no saved sessions)" });
+            showPanel("resume", panelLines("no saved sessions"));
             return true;
           }
           const lines = sessions.map(
             (s, i) =>
               `${i + 1}. ${s.id}  ${new Date(s.updatedAt).toLocaleString()}  ${s.messageCount} msgs  ${formatTokens(s.usageTotal)} tok${s.id === store.sessionId() ? "  (current)" : ""}`
           );
-          addChat({
-            kind: "info",
-            text: [`last ${sessions.length} saved sessions (newest first):`, ...lines, "", "/resume last to load the most recent"].join("\n"),
-          });
+          showPanel(
+            "resume",
+            panelLines(
+              [
+                `last ${sessions.length} saved sessions (newest first):`,
+                ...lines,
+                "",
+                "/resume last to load the most recent",
+              ].join("\n")
+            )
+          );
           return true;
         }
         const filePath = store.resolveSessionFile(arg);
         if (!filePath) {
-          addChat({ kind: "info", text: `session not found: ${arg}` });
+          showPanel("resume", panelLines(`session not found: ${arg}`));
           return true;
         }
         const doc = store.loadSession(filePath);
         if (!doc) {
-          addChat({ kind: "info", text: `failed to load session: ${arg}` });
+          showPanel("resume", panelLines(`failed to load session: ${arg}`));
           return true;
         }
         applySession(doc);
-        addChat({ kind: "info", text: `resumed ${path.basename(filePath)}` });
+        showPanel("resume", panelLines(`resumed ${path.basename(filePath)}`));
         return true;
       }
       if (cmd === "/exit" || cmd === "/quit") {
@@ -362,20 +442,35 @@ export function App({ services }: { services: AppServices }) {
         return true;
       }
       if (cmd.startsWith("/")) {
-        addChat({ kind: "info", text: `Unknown command: ${cmd} (try /help)` });
+        showPanel("command", panelLines(`unknown command: ${cmd} (try /help)`));
         return true;
       }
       return false;
     },
-    [addChat, agent, applySession, approvals, busy, clearStream, config, exit, mcp, store, usage]
+    [
+      agent,
+      applySession,
+      approvals,
+      busy,
+      clearStream,
+      config,
+      exit,
+      fillPanel,
+      mcp,
+      showPanel,
+      store,
+      usage,
+    ]
   );
 
   const handleSubmit = useCallback(
     (value: string) => {
       const text = value.trim();
-      setInput("");
+      setInputValue("");
       if (!text) return;
       if (handleCommand(text)) return;
+      // A human message closes the slash command panel.
+      closePanel();
       if (busy) {
         addChat({ kind: "info", text: "(a run is already in progress -- esc to cancel)" });
         return;
@@ -408,34 +503,53 @@ export function App({ services }: { services: AppServices }) {
           abortRef.current = undefined;
         });
     },
-    [addChat, agent, busy, flushStream, handleCommand]
+    [addChat, agent, busy, closePanel, flushStream, handleCommand]
   );
 
   const rows = stdout?.rows ?? 35;
   const columns = stdout?.columns ?? 100;
-  // header (1) + input box (3) + approval prompt (5) are not the chat's rows;
-  // whatever is left is the chat's line budget.
-  const chatHeight = rows - 1 - 3 - (pendingApproval ? 5 : 0);
+  // header (1) + input box (3) are not the chat's rows; whatever is left is the
+  // chat's line budget.
+  const chatHeight = rows - 1 - 3;
   const chatWidth = columns - 2;
+
+  // The panel overlays the chat area above the input, so the chat's viewport
+  // shrinks by the panel's rows and nothing gets hidden under it.
+  // Keep at least one chat row visible under the panel.
+  const panelContent = panel
+    ? panelRows(panel, chatWidth, Math.min(PANEL_MAX_ROWS, chatHeight - 1))
+    : [];
+  const chatViewport = Math.max(1, chatHeight - panelContent.length);
 
   scrollMetricsRef.current = {
     totalLines: countChatLines(chatItems, streamingText, chatWidth),
-    viewportLines: Math.max(1, chatHeight),
+    viewportLines: chatViewport,
   };
 
   // Placeholder must fit the input row: border (2) + padding (2) + prompt (2).
   // The dontcare state is part of the placeholder whether idle or busy.
   const dontcare = approvals.isDontCare() ? "on" : "off";
   const inputRowWidth = columns - 6;
-  const candidates = busy
+  const candidates = pendingApproval
     ? [
-        `working... (esc to cancel) \u00B7 dontcare ${dontcare}`,
-        `working... \u00B7 dontcare ${dontcare}`,
-        `busy \u00B7 dontcare ${dontcare}`,
-        `dontcare ${dontcare}`,
+        `[y] allow once \u00B7 [n] deny (stops the run)`,
+        "[y] allow \u00B7 [n] deny",
+        "y allow \u00B7 n deny",
+        "y / n",
       ]
-    : [`describe a task \u00B7 /help \u00B7 dontcare ${dontcare}`, `task \u00B7 /help \u00B7 dontcare ${dontcare}`, `dontcare ${dontcare}`];
-  const placeholder = candidates.find((p) => p.length <= inputRowWidth) ?? dontcare;
+    : busy
+      ? [
+          `working... (esc to cancel) \u00B7 dontcare ${dontcare}`,
+          `working... \u00B7 dontcare ${dontcare}`,
+          `busy \u00B7 dontcare ${dontcare}`,
+          `dontcare ${dontcare}`,
+        ]
+      : [
+          `describe a task \u00B7 /help \u00B7 dontcare ${dontcare}`,
+          `task \u00B7 /help \u00B7 dontcare ${dontcare}`,
+          `dontcare ${dontcare}`,
+        ];
+  const placeholder = candidates.find((p) => p.length <= inputRowWidth) ?? candidates[candidates.length - 1];
 
   return (
     <Box flexDirection="column" height={rows}>
@@ -462,23 +576,27 @@ export function App({ services }: { services: AppServices }) {
         </Text>
       </Box>
 
-      <Box flexGrow={1}>
-        <Chat
-          items={chatItems}
-          streamingText={streamingText}
-          height={chatHeight}
-          width={chatWidth}
-          scrollBack={scrollBack}
-        />
+      <Box flexGrow={1} position="relative" flexDirection="column">
+        <Box height={chatViewport} flexGrow={0}>
+          <Chat
+            items={chatItems}
+            streamingText={streamingText}
+            height={chatViewport}
+            width={chatWidth}
+            scrollBack={scrollBack}
+          />
+        </Box>
+        {panel && <Panel rows={panelContent} width={chatWidth} left={1} />}
       </Box>
-
-      {pendingApproval && <Approval request={pendingApproval} />}
 
       <Box paddingX={1} borderStyle="round" borderDimColor>
         <Text color="cyan">{"\u276F "}</Text>
         <TextInput
           value={input}
-          onChange={setInput}
+          onChange={(value) => {
+            inputRef.current = value;
+            setInput(value);
+          }}
           onSubmit={handleSubmit}
           placeholder={placeholder}
           focus={pendingApproval === undefined}

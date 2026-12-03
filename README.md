@@ -131,6 +131,10 @@ inline bold/italic/code. User text is shown as typed.
 
 ## Slash commands
 
+Command results show in a bordered panel with a title, drawn over the chat just
+above the input. It is replaced by the next command and closes on the next human
+message or after 5 seconds, so the chat itself stays free of command noise.
+
 - `/help` — list commands
 - `/dontcare` — toggle shell auto-approve (state shows in the input placeholder)
 - `/model` — show resolved model endpoint
@@ -152,5 +156,7 @@ The header shows the current session id, and `/resume list` marks it.
   to a session event bus.
 - **Approvals.** `ApprovalService` gates Shell (and writes outside the project root). Each
   prompt is a one-shot `y`/`n` decision (no persisted allowlist), and a denial stops
-  the run the same way esc does, so you can explain why and steer.
+  the run the same way esc does, so you can explain why and steer. The request shows in
+  the same panel, which stays up until it is answered, and the `y`/`n` instruction moves
+  into the input placeholder so the command gets the full width.
 - **Sessions.** Chat + message history land in `.luminous/sessions/` for `/resume`.

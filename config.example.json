@@ -6,6 +6,7 @@
   "maxSteps": 80,
   "mcpServers": {
     "github": {
+      "description": "Repos, issues and pull requests",
       "command": "npx",
       "args": ["-y", "@modelcontextprotocol/server-github"],
       "env": { "GITHUB_TOKEN": "..." }
@@ -15,7 +16,7 @@
       "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
     },
     "remote": {
-      "type": "http",
+      "transport": "http",
       "url": "https://example.com/mcp",
       "headers": { "authorization": "Bearer ..." },
       "timeout_ms": 30000,

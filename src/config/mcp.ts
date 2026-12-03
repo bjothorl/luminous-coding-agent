@@ -3,12 +3,17 @@ import * as z from "zod";
 /**
  * One MCP server entry. This is the standard `mcpServers` JSON shape
  * (`command`/`args`/`env` for stdio, `url`/`headers` for http), plus a few
- * Luminous extras (`disabled`, `timeout_ms`, `auto_approve`).
+ * Luminous extras (`description`, `disabled`, `timeout_ms`, `auto_approve`).
+ * `transport` is canonical; `type` is accepted as an alias.
  */
 export const McpServerSchema = z
   .object({
     /** Defaults to stdio when `command` is set, otherwise http. */
+    transport: z.enum(["stdio", "http", "sse"]).optional(),
+    /** Alias for `transport` (the key Claude Code / VS Code / Cursor use). */
     type: z.enum(["stdio", "http", "sse"]).optional(),
+    /** Shown to the agent in the system prompt; what this server is for. */
+    description: z.string().optional(),
     command: z.string().optional(),
     args: z.array(z.string()).default([]),
     env: z.record(z.string(), z.string()).default({}),
@@ -22,7 +27,7 @@ export const McpServerSchema = z
     auto_approve: z.boolean().default(false),
   })
   .superRefine((server, ctx) => {
-    const transport = server.type ?? (server.url && !server.command ? "http" : "stdio");
+    const transport = mcpTransport(server);
     if (transport === "stdio") {
       if (!server.command) {
         ctx.addIssue({ code: "custom", message: "stdio servers need a command", path: ["command"] });
@@ -36,7 +41,7 @@ export type McpServerConfig = z.infer<typeof McpServerSchema>;
 
 /** Resolved transport for an entry (the standard shape implies it). */
 export function mcpTransport(server: McpServerConfig): "stdio" | "http" | "sse" {
-  return server.type ?? (server.url && !server.command ? "http" : "stdio");
+  return server.transport ?? server.type ?? (server.url && !server.command ? "http" : "stdio");
 }
 
 /** Human-readable target for the TUI / status line. */

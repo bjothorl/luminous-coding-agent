@@ -83,6 +83,20 @@ export function renderStatus(servers: McpServerHandle[]): string {
   return lines.join("\n");
 }
 
+/**
+ * The system prompt block: name plus the configured description. Reads the
+ * config only - it never connects, so the prompt costs nothing to build.
+ */
+export function renderPromptBlock(servers: McpServerHandle[]): string {
+  const usable = servers.filter((s) => !s.config.disabled);
+  if (usable.length === 0) return "";
+
+  const lines = usable.map((s) =>
+    s.config.description ? `- ${s.name}: ${oneLine(s.config.description)}` : `- ${s.name}`
+  );
+  return ["MCP servers (use the Mcp tool):", ...lines].join("\n");
+}
+
 function oneLine(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }

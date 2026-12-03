@@ -72,12 +72,13 @@ Global config lives in `~/.luminous/config.json`; per-project overrides in
   "maxSteps": 80,
   "mcpServers": {
     "github": {
+      "description": "Repos, issues and pull requests",
       "command": "npx",
       "args": ["-y", "@modelcontextprotocol/server-github"],
       "env": { "GITHUB_TOKEN": "..." }
     },
     "remote": {
-      "type": "http",
+      "transport": "http",
       "url": "https://example.com/mcp",
       "headers": { "authorization": "Bearer ..." }
     }
@@ -87,11 +88,17 @@ Global config lives in `~/.luminous/config.json`; per-project overrides in
 
 ### `mcpServers`
 
-Standard MCP server map. `type` is inferred: `stdio` when `command` is present, `http`
-when only `url` is. Optional per-server extras: `disabled`, `timeout_ms` (30000),
-`auto_approve` (skip the y/n gate for that server's tools). Servers connect lazily on
-first use, and a server that fails to connect is reported as an error without taking the
-session down.
+Standard MCP server map. `transport` (`stdio`, `http`, `sse`) is inferred: `stdio` when
+`command` is present, `http` when only `url` is. `type` is accepted as an alias, since
+Claude Code and VS Code use that key. Optional per-server extras: `description`,
+`disabled`, `timeout_ms` (30000), `auto_approve` (skip the y/n gate for that server's
+tools). Servers connect lazily on first use, and a server that fails to connect is
+reported as an error without taking the session down.
+
+Each configured server is listed in the system prompt by name, with its `description` if
+set, so the agent knows what it has access to before it calls anything. This reads the
+config only — it never connects, so the prompt costs nothing to build. Disabled servers
+are left out.
 
 ## Tools
 

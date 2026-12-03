@@ -8,6 +8,7 @@ import type { LuminousConfig } from "../config/index.js";
 import { resolveModelConfig } from "../config/index.js";
 import type { McpRegistry } from "../mcp/registry.js";
 import { createChatModel } from "../providers/index.js";
+import { renderPromptBlock } from "../mcp/render.js";
 import type { ApprovalService } from "../session/approvals.js";
 import type { SessionBus } from "../session/events.js";
 import type { LuminousTool, ToolContext } from "../tools/base.js";
@@ -81,7 +82,9 @@ export abstract class BaseAgent {
     const agent = createAgent({
       model: createChatModel(modelCfg),
       tools: this.buildTools(ctx),
-      systemPrompt: this.systemPrompt(),
+      systemPrompt: [this.systemPrompt(), renderPromptBlock(this.deps.mcp.list())]
+        .filter(Boolean)
+        .join("\n\n"),
       middleware: [toolErrorMiddleware],
     });
 

@@ -1,3 +1,4 @@
+import React from "react";
 import { Box, Text } from "ink";
 import type { ApprovalKind, ApprovalRequest } from "../session/events.js";
 import {
@@ -121,14 +122,16 @@ export function panelRows(content: PanelContent, width: number, maxRows: number)
 export function Panel({
   rows,
   width,
+  bottom = true,
   left = 0,
 }: {
   rows: MarkdownLine[];
   width: number;
+  bottom?: boolean;
   left?: number;
 }) {
   return (
-    <Box position="absolute" bottom={0} left={left} width={width} flexDirection="column">
+    <Box position="absolute" bottom={bottom ? 0 : "auto"} left={left} width={width} flexDirection="column">
       {rows.map((line, i) => (
         <Text key={i} wrap="truncate">
           {line.segments.map((segment, j) => (

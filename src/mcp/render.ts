@@ -1,4 +1,5 @@
 import type { CompatibilityCallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { MarkdownSegment, MarkdownStyle } from "../tui/markdown.js";
 import type { McpServerHandle } from "./registry.js";
 
 /** All servers with their tools - the Mcp tool's discovery mode. */
@@ -73,14 +74,37 @@ export function renderCallResult(result: CompatibilityCallToolResult): string {
   return result.isError ? `Error: ${body}` : body;
 }
 
-/** /mcp in the TUI: status snapshot, never connects. */
-export function renderStatus(servers: McpServerHandle[]): string {
-  if (servers.length === 0) return "No MCP servers configured.";
-  const lines = servers.map((s) => {
-    const head = `${s.name}  ${s.transport}  ${s.status}  ${s.target}`;
-    return s.error ? `${head}\n  ${s.error}` : `${head}  ${s.tools.length} tools`;
-  });
-  return lines.join("\n");
+const DOT = "\u25CF";
+
+/**
+ * /mcp in the TUI: one display line per server - name, transport, status dot,
+ * tool count, and the error when a server is red. No url, it is too wide for
+ * the terminal. The caller connects first so the dot reflects a real attempt.
+ */
+export function renderStatus(servers: McpServerHandle[]): MarkdownSegment[][] {
+  if (servers.length === 0) return [[{ text: "No MCP servers configured." }]];
+
+  const lines: MarkdownSegment[][] = [];
+  for (const server of servers) {
+    const plain: MarkdownStyle = { dimColor: true };
+    // Green when reachable, red when it failed, dim for a server we never
+    // try to reach (disabled on purpose).
+    const dot: MarkdownStyle =
+      server.status === "connected"
+        ? { color: "green" }
+        : server.status === "disabled"
+        ? { dimColor: true }
+        : { color: "red" };
+
+    lines.push([
+      { text: `${server.name}  ${server.transport}  `, style: plain },
+      { text: DOT, style: dot },
+      { text: `  ${server.status === "connected" ? `${server.tools.length} tools` : server.status}`, style: plain },
+    ]);
+
+    if (server.error) lines.push([{ text: `  ${server.error}`, style: { color: "red" } }]);
+  }
+  return lines;
 }
 
 /**

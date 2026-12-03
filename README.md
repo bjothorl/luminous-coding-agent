@@ -134,7 +134,9 @@ inline bold/italic/code. User text is shown as typed.
 - `/help` — list commands
 - `/dontcare` — toggle shell auto-approve (state shows in the input placeholder)
 - `/model` — show resolved model endpoint
-- `/mcp` — show configured MCP servers (status snapshot only; it never connects)
+- `/mcp` — show configured MCP servers: name, transport, status dot (green connected,
+  red failed with the error shown), tool count. It connects on this call, so a server
+  that has never been used shows its status after the first `/mcp`.
 - `/usage` — token usage (in / out / context)
 - `/resume list` — last 5 sessions, newest update first
 - `/resume last` — load the last session with content (empty ones are skipped/removed)

@@ -21,6 +21,11 @@ export interface ChatItem {
   /** Truncated tool output snippet. */
   output?: string;
   ok?: boolean;
+  /**
+   * Pre-styled rows for info output that needs its own colours (e.g. /mcp
+   * status dots). Falls back to `text` when absent.
+   */
+  styledLines?: MarkdownSegment[][];
 }
 
 const STREAMING_ID = -1;
@@ -77,6 +82,9 @@ function itemToLines(item: ChatItem, width: number): MarkdownLine[] {
     case "error":
       return wrapSegments([{ text: item.text, style: { color: "red" } }], width);
     default:
+      if (item.styledLines) {
+        return item.styledLines.flatMap((segments) => wrapSegments(segments, width));
+      }
       return wrapSegments([{ text: item.text, style: { dimColor: true } }], width);
   }
 }

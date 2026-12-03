@@ -239,7 +239,7 @@ export function App({ services }: { services: AppServices }) {
           text: [
             "/dontcare  toggle shell auto-approve for this session",
             "/model     show resolved model endpoint",
-            "/mcp       show configured MCP servers (status only - never connects)",
+            "/mcp       show configured MCP servers (connects, then shows status)",
             "/usage     show token usage (in / out / context)",
             "/resume list   last " + RESUME_LIST_LIMIT + " sessions, newest update first",
             "/resume last   load the last session with content",
@@ -271,7 +271,22 @@ export function App({ services }: { services: AppServices }) {
         return true;
       }
       if (cmd === "/mcp") {
-        addChat({ kind: "info", text: renderStatus(mcp.list()) });
+        const rowId = addChat({ kind: "info", text: "mcp: connecting..." });
+        mcp
+          .ensureAll()
+          .then((servers) => {
+            const styledLines = renderStatus(servers);
+            setChatItems((prev) => {
+              const next = prev.map((item) =>
+                item.id === rowId ? { ...item, text: "", styledLines } : item
+              );
+              syncChatToStore(next);
+              return next;
+            });
+          })
+          .catch((err) => {
+            addChat({ kind: "error", text: `mcp: ${(err as Error).message}` });
+          });
         return true;
       }
       if (cmd === "/usage") {

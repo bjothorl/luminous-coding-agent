@@ -65,7 +65,7 @@ export function App({ services }: { services: AppServices }) {
   const panelRef = useRef<PanelContent | undefined>(undefined);
   const panelTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [, setTick] = useState(0);
-
+  
   const clearPanelTimer = useCallback(() => {
     if (panelTimer.current) {
       clearTimeout(panelTimer.current);

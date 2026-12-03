@@ -7,7 +7,7 @@ import type { LuminousConfig } from "../config/index.js";
 import { resolveModelConfig } from "../config/index.js";
 import type { ApprovalService } from "../session/approvals.js";
 import type { ApprovalRequest, SessionBus } from "../session/events.js";
-import type { SessionStore } from "../session/store.js";
+import { SessionStore, RESUME_LIST_LIMIT } from "../session/store.js";
 import { deserializeMessages } from "../session/messages.js";
 import type { UsageTracker } from "../session/usage.js";
 import { formatTokens } from "../session/usage.js";
@@ -100,7 +100,7 @@ export function App({ services }: { services: AppServices }) {
   }, [addChat]);
 
   useEffect(() => {
-    approvals.setAbortHandler(() => cancelRun("denied - run stopped; send a message to explain and steer"));
+    approvals.setAbortHandler(() => cancelRun("denied - send a message to explain and steer"));
   }, [approvals, cancelRun]);
 
   useEffect(() => {
@@ -237,7 +237,9 @@ export function App({ services }: { services: AppServices }) {
             "/dontcare  toggle shell auto-approve for this session",
             "/model     show resolved model endpoint",
             "/usage     show token usage (in / out / context)",
-            "/resume    list saved sessions, or /resume <filename> to load one",
+            "/resume list   last " + RESUME_LIST_LIMIT + " sessions, newest update first",
+            "/resume last   load the last session with content",
+            "/resume <id>   load one session by id or filename",
             "/clear     clear chat and agent memory",
             "/exit      quit",
             "",
@@ -291,17 +293,31 @@ export function App({ services }: { services: AppServices }) {
           return true;
         }
         const arg = trimmed.slice("/resume".length).trim();
-        if (!arg) {
+        if (arg === "last") {
+          const doc = store.loadLatestSession();
+          if (!doc) {
+            addChat({ kind: "info", text: "(no saved session in this directory)" });
+            return true;
+          }
+          applySession(doc);
+          addChat({ kind: "info", text: `resumed ${doc.id} (${path.basename(store.sessionFile())})` });
+          return true;
+        }
+
+        if (!arg || arg === "list") {
           const sessions = store.listSessions();
           if (sessions.length === 0) {
             addChat({ kind: "info", text: "(no saved sessions)" });
             return true;
           }
           const lines = sessions.map(
-            (s) =>
-              `${s.filename}  ${new Date(s.updatedAt).toLocaleString()}  ${s.messageCount} msgs  ${formatTokens(s.usageTotal)} tok`
+            (s, i) =>
+              `${i + 1}. ${s.id}  ${new Date(s.updatedAt).toLocaleString()}  ${s.messageCount} msgs  ${formatTokens(s.usageTotal)} tok${s.id === store.sessionId() ? "  (current)" : ""}`
           );
-          addChat({ kind: "info", text: ["saved sessions:", ...lines].join("\n") });
+          addChat({
+            kind: "info",
+            text: [`last ${sessions.length} saved sessions (newest first):`, ...lines, "", "/resume last to load the most recent"].join("\n"),
+          });
           return true;
         }
         const filePath = store.resolveSessionFile(arg);
@@ -352,7 +368,10 @@ export function App({ services }: { services: AppServices }) {
         .run(text, { signal: controller.signal })
         .then((report) => {
           const remainder = flushStream();
-          if (report.status === "cancelled") return;
+          if (report.status === "cancelled") {
+            addChat({ kind: "info", text: "(cancelled)" });
+            return;
+          }
           const finalText = report.summary.trim();
           if (finalText && finalText !== remainder) {
             if (!remainder) addChat({ kind: "assistant", text: finalText });
@@ -371,7 +390,9 @@ export function App({ services }: { services: AppServices }) {
 
   const rows = stdout?.rows ?? 35;
   const columns = stdout?.columns ?? 100;
-  const chatHeight = rows - 1 - 1 - 3 - (pendingApproval ? 5 : 0);
+  // header (1) + input box (3) + approval prompt (5) are not the chat's rows;
+  // whatever is left is the chat's line budget.
+  const chatHeight = rows - 1 - 3 - (pendingApproval ? 5 : 0);
   const chatWidth = columns - 2;
 
   scrollMetricsRef.current = {
@@ -379,15 +400,43 @@ export function App({ services }: { services: AppServices }) {
     viewportLines: Math.max(1, chatHeight),
   };
 
+  // Placeholder must fit the input row: border (2) + padding (2) + prompt (2).
+  // The dontcare state is part of the placeholder whether idle or busy.
+  const dontcare = approvals.isDontCare() ? "on" : "off";
+  const inputRowWidth = columns - 6;
+  const candidates = busy
+    ? [
+        `working... (esc to cancel) \u00B7 dontcare ${dontcare}`,
+        `working... \u00B7 dontcare ${dontcare}`,
+        `busy \u00B7 dontcare ${dontcare}`,
+        `dontcare ${dontcare}`,
+      ]
+    : [`describe a task \u00B7 /help \u00B7 dontcare ${dontcare}`, `task \u00B7 /help \u00B7 dontcare ${dontcare}`, `dontcare ${dontcare}`];
+  const placeholder = candidates.find((p) => p.length <= inputRowWidth) ?? dontcare;
+
   return (
-    <Box flexDirection="column" height={rows - 1}>
+    <Box flexDirection="column" height={rows}>
       <Box paddingX={1} justifyContent="space-between">
-        <Text>
-          <Text color="magenta" bold>
-            {"\u2726"} luminous
+        <Box flexShrink={0} marginRight={1}>
+          <Text>
+            <Text color="magenta" bold>
+              {"\u2726"} luminous
+            </Text>
+            <Text dimColor>
+              {" \u00B7 "}
+              {store.sessionId()}
+            </Text>
+            {approvals.isDontCare() && (
+              <Text>
+                {" \u00B7 "}
+                <Text color="yellow">dontcare</Text>
+              </Text>
+            )}
           </Text>
+        </Box>
+        <Text dimColor wrap="truncate-end">
+          {cwd}
         </Text>
-        <Text dimColor>{cwd}</Text>
       </Box>
 
       <Box flexGrow={1}>
@@ -408,7 +457,7 @@ export function App({ services }: { services: AppServices }) {
           value={input}
           onChange={setInput}
           onSubmit={handleSubmit}
-          placeholder={busy ? "working... (esc to cancel)" : "describe a coding task or /help"}
+          placeholder={placeholder}
           focus={pendingApproval === undefined}
         />
       </Box>

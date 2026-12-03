@@ -141,6 +141,9 @@ export abstract class BaseAgent {
       if (status !== "cancelled") bus.emit({ type: "agent:error", agentId: this.id, error: errorText });
     }
 
+    // LangGraph can also exit the loop cleanly on abort, so check the signal here too.
+    if (options.signal?.aborted) status = "cancelled";
+
     if (finalMessages.length > 0) {
       this.history = finalMessages;
     } else {

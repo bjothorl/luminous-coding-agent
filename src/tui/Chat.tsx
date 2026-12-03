@@ -1,5 +1,14 @@
 import React from "react";
 import { Box, Text } from "ink";
+import {
+  displayWidth,
+  formatMarkdown,
+  truncateWidth,
+  wrapSegments,
+  type MarkdownLine,
+  type MarkdownSegment,
+  type MarkdownStyle,
+} from "./markdown.js";
 
 export interface ChatItem {
   id: number;
@@ -16,60 +25,25 @@ export interface ChatItem {
 
 const STREAMING_ID = -1;
 
-const MIN_SNIPPET_WIDTH = 20;
+const USER_MARK = "\u276F you";
+const AGENT_MARK = "\u2726 luminous";
 
-type InkColor = "black" | "red" | "green" | "yellow" | "blue" | "magenta" | "cyan" | "white";
-
-interface DisplayLine {
-  text: string;
-  color?: InkColor;
-  bold?: boolean;
-  dimColor?: boolean;
+function styledSegments(line: MarkdownLine): MarkdownSegment[] {
+  return line.segments.length > 0 ? line.segments : [{ text: " " }];
 }
 
-/** Greedy word wrap (mirrors Ink's wrap-ansi behaviour closely enough to budget lines). */
-function wrapLine(line: string, width: number): string[] {
-  if (width <= 0 || line.length <= width) return [line];
-  const out: string[] = [];
-  let current = "";
-  for (const word of line.split(" ")) {
-    const sep = current.length > 0 ? 1 : 0;
-    if (current.length + sep + word.length <= width) {
-      current += (sep ? " " : "") + word;
-      continue;
-    }
-    if (current.length > 0) out.push(current);
-    let rest = word;
-    while (rest.length > width) {
-      out.push(rest.slice(0, width));
-      rest = rest.slice(width);
-    }
-    current = rest;
-  }
-  out.push(current);
-  return out;
+function blankLine(): MarkdownLine {
+  return { segments: [{ text: " " }] };
 }
 
-function wrapText(text: string, width: number): string[] {
-  return text.split("\n").flatMap((line) => (line.length === 0 ? [""] : wrapLine(line, width)));
-}
-
-/** Ink collapses zero-width Text nodes; preserve intentional blank rows. */
-function renderLineText(text: string): string {
-  return text.length === 0 ? " " : text;
-}
-
-function pushWrapped(lines: DisplayLine[], text: string, width: number, style: Omit<DisplayLine, "text">) {
-  for (const line of wrapText(text, width)) {
-    lines.push({ text: line, ...style });
-  }
+function headerLine(mark: string, style: MarkdownStyle): MarkdownLine {
+  return { segments: [{ text: mark, style }] };
 }
 
 function oneLineSnippet(text: string | undefined, max: number): string {
   if (!text) return "";
   const flat = text.replace(/\s+/g, " ").trim();
-  if (flat.length <= max) return flat;
-  return `${flat.slice(0, Math.max(1, max) - 1)}…`;
+  return truncateWidth(flat, Math.max(1, max));
 }
 
 function lineCountHint(text: string | undefined): string {
@@ -78,46 +52,60 @@ function lineCountHint(text: string | undefined): string {
   return `${n} line${n === 1 ? "" : "s"}`;
 }
 
-function itemToLines(item: ChatItem, width: number): DisplayLine[] {
-  const lines: DisplayLine[] = [];
-  switch (item.kind) {
-    case "user":
-      lines.push({ text: " " });
-      lines.push({ text: "\u276F you", color: "cyan", bold: true });
-      pushWrapped(lines, item.text, width, {});
-      break;
-    case "assistant":
-      lines.push({ text: " " });
-      lines.push({ text: "\u2726 luminous", color: "magenta", bold: true });
-      pushWrapped(lines, item.text, width, {});
-      break;
-    case "tool": {
-      const mark = item.ok === false ? "\u2717" : "\u2192";
-      const name = item.label ?? "tool";
-      const prefix = `  ${mark} ${name} `;
-      const hint = item.output || item.input ? ` \u00B7 ${lineCountHint(item.output || item.input)}` : "";
-      const snippet = oneLineSnippet(
-        item.output || item.input || item.text,
-        Math.max(MIN_SNIPPET_WIDTH, width - prefix.length - hint.length)
-      );
-      const row = snippet ? `${prefix}${snippet}${hint}` : `${prefix}${item.text}`;
-      pushWrapped(lines, row, width, { dimColor: true });
-      break;
-    }
-    case "error":
-      pushWrapped(lines, item.text, width, { color: "red" });
-      break;
-    default:
-      pushWrapped(lines, item.text, width, { dimColor: true });
-      break;
-  }
-  return lines;
+function toolRow(item: ChatItem, width: number): MarkdownLine[] {
+  const mark = item.ok === false ? "\u2717" : "\u2192";
+  const name = item.label ?? "tool";
+  const prefix = `  ${mark} ${name} `;
+  const hint = item.output || item.input ? ` \u00B7 ${lineCountHint(item.output || item.input)}` : "";
+  const snippet = oneLineSnippet(
+    item.output || item.input || item.text,
+    Math.max(1, width - displayWidth(prefix) - displayWidth(hint))
+  );
+  const row = snippet ? `${prefix}${snippet}${hint}` : `${prefix}${item.text}`;
+  return wrapSegments([{ text: row, style: { dimColor: true } }], width);
 }
 
-/** Flatten chat items into terminal rows at the given text width. */
-function buildChatLines(items: ChatItem[], width: number): DisplayLine[] {
-  const w = Math.max(20, width);
-  return items.flatMap((item) => itemToLines(item, w));
+function itemToLines(item: ChatItem, width: number): MarkdownLine[] {
+  switch (item.kind) {
+    case "user":
+      // Show what was typed as-is; only agent replies get markdown formatting.
+      return [blankLine(), headerLine(USER_MARK, { color: "cyan", bold: true }), ...wrapSegments([{ text: item.text }], width)];
+    case "assistant":
+      return [blankLine(), headerLine(AGENT_MARK, { color: "magenta", bold: true }), ...formatMarkdown(item.text, width)];
+    case "tool":
+      return toolRow(item, width);
+    case "error":
+      return wrapSegments([{ text: item.text, style: { color: "red" } }], width);
+    default:
+      return wrapSegments([{ text: item.text, style: { dimColor: true } }], width);
+  }
+}
+
+/**
+ * Flatten chat items into terminal rows at the given text width.
+ *
+ * A tool chain is attributed to Luminous even when it said nothing before it,
+ * so the rows do not read as if the `> you` message ran the tools.
+ */
+function buildChatLines(items: ChatItem[], width: number): MarkdownLine[] {
+  const w = Math.max(1, width);
+  const lines: MarkdownLine[] = [];
+  let chainHasHeader = false;
+
+  for (const item of items) {
+    if (item.kind === "user") {
+      chainHasHeader = false;
+    } else if (item.kind === "assistant") {
+      chainHasHeader = true;
+    } else if (item.kind === "tool" && !chainHasHeader) {
+      // Attribute the chain to Luminous so it does not read as the user's work.
+      chainHasHeader = true;
+      lines.push(blankLine(), headerLine(AGENT_MARK, { color: "magenta", bold: true }));
+    }
+    lines.push(...itemToLines(item, w));
+  }
+
+  return lines;
 }
 
 function withStreaming(items: ChatItem[], streamingText: string): ChatItem[] {
@@ -130,7 +118,7 @@ export function countChatLines(items: ChatItem[], streamingText: string, width: 
 }
 
 interface SliceResult {
-  visible: DisplayLine[];
+  visible: MarkdownLine[];
   hiddenAbove: number;
   hiddenBelow: number;
   showTopBar: boolean;
@@ -138,7 +126,7 @@ interface SliceResult {
 }
 
 /** View a window of `height` lines, scrolled `scrollBack` lines up from the bottom. */
-function sliceLines(lines: DisplayLine[], height: number, scrollBack: number): SliceResult {
+function sliceLines(lines: MarkdownLine[], height: number, scrollBack: number): SliceResult {
   const viewport = Math.max(1, height);
   const total = lines.length;
   const maxScrollBack = Math.max(0, total - viewport);
@@ -197,8 +185,19 @@ export function Chat({ items, streamingText, height, width, scrollBack }: ChatPr
         overflow="hidden"
       >
         {visible.map((line, i) => (
-          <Text key={i} color={line.color} bold={line.bold} dimColor={line.dimColor}>
-            {renderLineText(line.text)}
+          <Text key={i}>
+            {styledSegments(line).map((segment, j) => (
+              <Text
+                key={j}
+                color={segment.style?.color}
+                bold={segment.style?.bold}
+                italic={segment.style?.italic}
+                underline={segment.style?.underline}
+                dimColor={segment.style?.dimColor}
+              >
+                {segment.text}
+              </Text>
+            ))}
           </Text>
         ))}
       </Box>

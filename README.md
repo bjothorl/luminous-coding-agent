@@ -92,17 +92,27 @@ you can explain why and steer it in the next message.
 
 ### Tool I/O in chat
 
-Tool calls appear as one collapsed line (short snippet).
+Tool calls appear as one collapsed line (short snippet). A tool chain is always
+prefixed by the `✦ luminous` header, even when the agent said nothing before it, so the
+rows do not read as if the `❯ you` message ran the tools.
+
+Assistant replies are formatted as markdown for the current terminal width: word wrap,
+hanging list indents, tables that shrink their columns to fit, verbatim fenced code, and
+inline bold/italic/code. User text is shown as typed.
 
 ## Slash commands
 
 - `/help` — list commands
-- `/dontcare` — toggle shell auto-approve
+- `/dontcare` — toggle shell auto-approve (state shows in the input placeholder)
 - `/model` — show resolved model endpoint
 - `/usage` — token usage (in / out / context)
-- `/resume` / `/resume <file>` — list or load sessions
+- `/resume list` — last 5 sessions, newest update first
+- `/resume last` — load the last session with content (empty ones are skipped/removed)
+- `/resume <id|file>` — load one session
 - `/clear` — clear chat and agent memory
 - `/exit` — quit
+
+The header shows the current session id, and `/resume list` marks it.
 
 ## How it works
 

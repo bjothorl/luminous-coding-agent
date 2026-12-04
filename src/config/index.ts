@@ -6,6 +6,11 @@ import { ConfigError, deepMerge, readJsonIfExists } from "./util.js";
 
 export { ConfigError } from "./util.js";
 
+const VisionSchema = z.object({
+  /** The chat model can accept image content blocks (needs a vision-capable model). */
+  enabled: z.boolean().default(false),
+});
+
 const ConfigSchema = z.object({
   /** Default OpenAI-compatible endpoint (your llama.cpp server). */
   baseURL: z.string().default("http://localhost:8080/v1"),
@@ -15,6 +20,7 @@ const ConfigSchema = z.object({
   model: z.string().default("default"),
   temperature: z.number().default(0.2),
   maxSteps: z.number().int().positive().default(80),
+  vision: VisionSchema.default({ enabled: false }),
   /** Standard MCP server map: { name: { command, args, env } } or { name: { url, headers } }. */
   mcpServers: z.record(z.string(), McpServerSchema).default({}),
 });

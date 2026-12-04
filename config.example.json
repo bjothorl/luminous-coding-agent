@@ -4,6 +4,9 @@
   "model": "qwen3-32b",
   "temperature": 0.2,
   "maxSteps": 80,
+  "vision": {
+    "enabled": true
+  },
   "mcpServers": {
     "github": {
       "description": "Repos, issues and pull requests",

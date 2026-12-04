@@ -47,7 +47,7 @@ Usage:
   luminous --cwd <dir>     use <dir> as the project root
 
 Tools: Shell (human-gated; /dontcare toggles), Grep, Read, StrReplace,
-       Mcp (calls servers from the mcpServers config block)
+       ViewImage (only when vision.enabled), Mcp (calls servers from the mcpServers config block)
 
 Configuration (~/.luminous/config.json, overridden by <project>/.luminous/config.json):
   {
@@ -55,6 +55,7 @@ Configuration (~/.luminous/config.json, overridden by <project>/.luminous/config
     "model": "qwen3-32b",
     "temperature": 0.2,
     "maxSteps": 80,
+    "vision": { "enabled": true },
     "mcpServers": {
       "github": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"] }
     }

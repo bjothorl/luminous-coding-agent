@@ -4,8 +4,7 @@ import { ToolMessage } from "@langchain/core/messages";
 /**
  * Converts unexpected tool-execution failures into ToolMessages so the model
  * can read the error and self-correct instead of crashing the agent run.
- * (LuminousTool already catches its own execution errors; this covers
- * everything else, e.g. schema-adjacent runtime failures.)
+ * LuminousTool already handles its own execution errors; this covers the rest.
  */
 export const toolErrorMiddleware = createMiddleware({
   name: "ToolErrorHandler",

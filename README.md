@@ -2,7 +2,8 @@
 
 A simple terminal coding agent (in the spirit of Claude Code / opencode): **one agent, four tools,
 full-width chat.** Talks to your own llama.cpp server (or any OpenAI-compatible endpoint) via
-LangChain v1's `createAgent`. MCP servers add a fifth tool (`Mcp`) when configured.
+LangChain v1's `createAgent`. `ViewImage` joins when `vision.enabled`, and MCP servers add a
+fifth tool (`Mcp`) when configured.
 
 ```text
 ┌─────────────────────────────────────┐
@@ -14,6 +15,7 @@ LangChain v1's `createAgent`. MCP servers add a fifth tool (`Mcp`) when configur
 ┌─────────────────────────────────────┐
 │  CodingAgent (createAgent)          │
 │  Shell · Grep · Read · StrReplace   │
+│  ViewImage (when vision.enabled)    │
 │  Mcp (when mcpServers is configured)│
 └─────────────────────────────────────┘
 ```
@@ -95,6 +97,16 @@ Claude Code and VS Code use that key. Optional per-server extras: `description`,
 tools). Servers connect lazily on first use, and a server that fails to connect is
 reported as an error without taking the session down.
 
+### `vision`
+
+`ViewImage` only exists when `vision.enabled` is true, because it hands the image to the model as
+a multimodal content block — the model has to be able to see it. llama.cpp needs a vision
+projector (`--mmproj`); the OpenAI API accepts `image_url` natively.
+
+Base64 stays out of the TUI — tool rows show `[image: image/png, N bytes]`. The persisted
+agent history keeps the full block, so a viewed image is re-sent on every later turn. SVG is
+returned as its XML source.
+
 Each configured server is listed in the system prompt by name, with its `description` if
 set, so the agent knows what it has access to before it calls anything. This reads the
 config only — it never connects, so the prompt costs nothing to build. Disabled servers
@@ -105,6 +117,7 @@ are left out.
 | Tool | Purpose |
 |------|---------|
 | **Read** | Open a file (optional offset/limit). |
+| **ViewImage** | Read an image file and hand it to the model as an image content block. Only present when `vision.enabled`. Reports dimensions and embedded text (PNG tEXt/iTXt/zTXt, EXIF). |
 | **Grep** | Search file contents; content mode includes surrounding context lines. |
 | **StrReplace** | Exact string edits in existing files. Create new files via Shell. |
 | **Shell** | Run commands. Human-gated by default (`y` allow / `n` deny). |

@@ -40,7 +40,7 @@ export function renderServerTools(server: McpServerHandle): string {
   return lines.join("\n");
 }
 
-/** Flattens a CallToolResult into text for the model (the chat model is text-only). */
+/** Flattens a CallToolResult into text. MCP results never carry image blocks to the model. */
 export function renderCallResult(result: CompatibilityCallToolResult): string {
   const parts: string[] = [];
 
@@ -78,7 +78,7 @@ const DOT = "\u25CF";
 
 /**
  * /mcp in the TUI: one display line per server - name, transport, status dot,
- * tool count, and the error when a server is red. No url, it is too wide for
+ * tool count, and the error when a server is red. Url is omitted: too wide for
  * the terminal. The caller connects first so the dot reflects a real attempt.
  */
 export function renderStatus(servers: McpServerHandle[]): MarkdownSegment[][] {

@@ -37,7 +37,7 @@ function kindLabel(kind: ApprovalKind): string {
  */
 export function approvalPanel(request: ApprovalRequest): PanelContent {
   return {
-    title: `approval \u00B7 ${request.agentId}`,
+    title: `approval`,
     titleStyle: { color: "yellow", bold: true },
     lines: [[{ text: `${kindLabel(request.kind)}: ${request.detail}` }]],
     holdOpen: true,
@@ -79,7 +79,7 @@ export function panelRows(content: PanelContent, width: number, maxRows: number)
     segments: [
       { text: `${TOP_LEFT}${HORIZONTAL} `, style: DIM },
       { text: title, style: titleStyle },
-      { text: `${HORIZONTAL.repeat(Math.max(1, w - titleWidth - 4))}${TOP_RIGHT}`, style: DIM },
+      { text: ` ${HORIZONTAL.repeat(Math.max(1, w - titleWidth - 5))}${TOP_RIGHT}`, style: DIM },
     ],
   };
 
